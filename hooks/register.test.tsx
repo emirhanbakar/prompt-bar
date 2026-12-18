@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { extractPrompt, ringGlyph, toCache, toGauges } from './register'
+import { NO_DRAFT_HINT, NO_DRAFT_HINT_APP, extractPrompt, ringGlyph, toCache, toGauges } from './register'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -143,8 +143,15 @@ test('an empty draft calls no model', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
   expect(calls).toBe(0)
-  expect(toasts.join(' ')).toMatch(/type a draft/)
+  expect(toasts).toEqual([NO_DRAFT_HINT])
   await ui.unmount()
+
+  // In the app the box is its own and reads empty: point to /master instead.
+  const app = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await app.press({ key: 'master' })
+  expect(calls).toBe(0)
+  expect(toasts[1]).toBe(NO_DRAFT_HINT_APP)
+  await app.unmount()
 })
 
 test('a draft edited while rewriting is not overwritten', async ($, on) => {
@@ -168,4 +175,72 @@ test('a draft edited while rewriting is not overwritten', async ($, on) => {
   await ui.press({ key: 'master' })
   expect(filled).toBe(false)
   await ui.unmount()
+})
+
+const TYPED = {
+  command: 'master',
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: false, columns: 100 },
+} as const
+
+const REWRITTEN = '<prompt>Build a todo app with tests and a clean UI.</prompt>'
+
+test('/master rewrites its argument into the prompt box', async ($, on) => {
+  let box = ''
+  let asked = ''
+  on('model.complete', (_, e) => {
+    asked = e.prompt
+    return { value: { isAnswered: true, text: REWRITTEN, usage: {} as never } }
+  })
+  on('prompt.fill', (_, e) => {
+    box = e.text
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+
+  const out = await $.command.run({ ...TYPED, args: 'maak een todo app' })
+  expect(asked).toContain('maak een todo app')
+  expect(box).toBe('Build a todo app with tests and a clean UI.')
+  expect(out.text).toMatch(/in your prompt box/)
+})
+
+test('/master shows and copies the rewrite when the box refuses it', async ($, on) => {
+  const copied: string[] = []
+  on('model.complete', () => ({
+    value: { isAnswered: true, text: REWRITTEN, usage: {} as never },
+  }))
+  on('prompt.fill', () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 }))
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+    return { value: { isCopied: true } } as never
+  })
+
+  const out = await $.command.run({ ...TYPED, args: 'maak een todo app' })
+  expect(copied).toEqual(['Build a todo app with tests and a clean UI.'])
+  expect(out.text).toContain('Build a todo app with tests and a clean UI.')
+  expect(out.text).toMatch(/copied/)
+})
+
+test('/master with no draft calls no model', async ($, on) => {
+  let calls = 0
+  on('model.complete', () => {
+    calls++
+    return { value: { isAnswered: true, text: 'x', usage: {} as never } }
+  })
+  const out = await $.command.run({ ...TYPED, args: '  ' })
+  expect(calls).toBe(0)
+  expect(out.text).toMatch(/Usage/)
+})
+
+test('the session registers /master', async ($, on) => {
+  const names: string[] = []
+  on('command.register', (_, e) => {
+    names.push(e.name)
+    return { value: { command: e.name } } as never
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(names).toEqual(['master'])
 })

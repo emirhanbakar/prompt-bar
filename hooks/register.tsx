@@ -126,41 +126,52 @@ async function refresh($: Api): Promise<void> {
   )
 }
 
-/** Rewrites the draft into a stronger prompt and puts it back in the box. */
-async function masterPrompt($: Api): Promise<void> {
+type Rewrite = { text: string } | { error: string }
+
+/** Asks the model for a stronger version of `draft`. The only model call the mod makes. */
+async function rewrite($: Api, draft: string): Promise<Rewrite> {
+  const prompt = `${REWRITE_INSTRUCTIONS}\n\n<draft>\n${draft}\n</draft>`
+  // Ride the conversation (served from the prompt cache while it is warm) so the
+  // rewrite knows the work at hand; with no conversation yet, a plain completion.
+  let result
+  try {
+    result = await $.model.complete({ from: {}, prompt, maxTokens: 4000, timeoutMs: 120_000 })
+  } catch {
+    result = undefined
+  }
+  if (!result || !result.isAnswered || !extractPrompt(result.text)) {
+    result = await $.model.complete({
+      model: REWRITE_MODEL,
+      prompt,
+      maxTokens: 4000,
+      timeoutMs: 120_000,
+    })
+  }
+  if (!result.isAnswered) return { error: `the model call failed (${result.reason})` }
+  const text = extractPrompt(result.text)
+  return text ? { text } : { error: 'the model sent back nothing' }
+}
+
+/** What the Master prompt button says when it cannot see the draft. */
+export const NO_DRAFT_HINT_APP =
+  "Master prompt: this app's prompt box can't be read by mods. Type /master followed by your draft instead."
+export const NO_DRAFT_HINT = 'Master prompt: type a draft in the prompt box first'
+
+/** The button: reads the draft from the box, rewrites it and puts it back. */
+async function masterPrompt($: Api, surface: string): Promise<void> {
   const state = await read($, master)
   if (state.isBusy) return
   const { text: draft } = await $.prompt.read()
   if (!draft.trim()) {
-    $.ui.toast('Master prompt: type a draft in the prompt box first')
+    // Outside the terminal the app draws its own prompt box, which mods cannot read.
+    $.ui.toast(surface === 'terminal' ? NO_DRAFT_HINT : NO_DRAFT_HINT_APP, { timeoutMs: 8000 })
     return
   }
   await update($, master, m => ({ ...m, isBusy: true }))
   try {
-    const prompt = `${REWRITE_INSTRUCTIONS}\n\n<draft>\n${draft}\n</draft>`
-    // Ride the conversation (served from the prompt cache while it is warm) so the
-    // rewrite knows the work at hand; with no conversation yet, a plain completion.
-    let result
-    try {
-      result = await $.model.complete({ from: {}, prompt, maxTokens: 4000, timeoutMs: 120_000 })
-    } catch {
-      result = undefined
-    }
-    if (!result || !result.isAnswered || !extractPrompt(result.text)) {
-      result = await $.model.complete({
-        model: REWRITE_MODEL,
-        prompt,
-        maxTokens: 4000,
-        timeoutMs: 120_000,
-      })
-    }
-    if (!result.isAnswered) {
-      $.ui.toast(`Master prompt failed (${result.reason}); your draft is unchanged`)
-      return
-    }
-    const rewritten = extractPrompt(result.text)
-    if (!rewritten) {
-      $.ui.toast('Master prompt: the model sent back nothing; your draft is unchanged')
+    const r = await rewrite($, draft)
+    if ('error' in r) {
+      $.ui.toast(`Master prompt: ${r.error}; your draft is unchanged`)
       return
     }
     // If the person kept typing while we waited, don't overwrite their newer text.
@@ -169,11 +180,40 @@ async function masterPrompt($: Api): Promise<void> {
       $.ui.toast('Master prompt: the draft changed while rewriting; left it as it is')
       return
     }
-    const filled = await $.prompt.fill({ text: rewritten, mode: 'replace' })
+    const filled = await $.prompt.fill({ text: r.text, mode: 'replace' })
     if (filled.isFilled) {
       await update($, master, m => ({ ...m, previous: draft }))
     } else {
       $.ui.toast('Master prompt: could not write to the prompt box')
+    }
+  } finally {
+    await update($, master, m => ({ ...m, isBusy: false }))
+  }
+}
+
+/** `/master <draft>`: works on every surface, the app's own prompt box included. */
+async function masterCommand($: Api, draft: string): Promise<{ text: string; isTextDisplayOnly: true }> {
+  if (!draft.trim()) {
+    return { text: 'Usage: /master <your draft prompt>', isTextDisplayOnly: true }
+  }
+  await update($, master, m => ({ ...m, isBusy: true }))
+  try {
+    const r = await rewrite($, draft)
+    if ('error' in r) return { text: `Master prompt: ${r.error}.`, isTextDisplayOnly: true }
+    const filled = await $.prompt.fill({ text: r.text, mode: 'replace' })
+    if (filled.isFilled) {
+      await update($, master, m => ({ ...m, previous: draft }))
+      return {
+        text: 'Master prompt: the stronger version is in your prompt box. Read it, then send it.',
+        isTextDisplayOnly: true,
+      }
+    }
+    // The box could not take it: show it here and put it on the clipboard.
+    const copied = await $.ui.copy({ text: r.text }).catch(() => ({ isCopied: false }))
+    return {
+      text:
+        `Master prompt${copied.isCopied ? ' (copied to your clipboard)' : ''}:\n\n${r.text}`,
+      isTextDisplayOnly: true,
     }
   } finally {
     await update($, master, m => ({ ...m, isBusy: false }))
@@ -190,11 +230,18 @@ async function undo($: Api): Promise<void> {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    await $.command.register({
+      name: 'master',
+      description: 'Rewrite a draft into a stronger, more ambitious prompt and put it in the prompt box',
+      argumentHint: '<your draft prompt>',
+    })
     await refresh($)
     // The cache's minutes count down with no event of their own: re-read each 15 s.
     $.clock.every(15_000, () => void refresh($))
     return result
   })
+
+  on('command.run', { command: 'master' }, ($, e) => masterCommand($, e.args))
 
   on('session.measure', async ($, e, next) => {
     const now = await $.clock.now()
@@ -265,7 +312,7 @@ export const register: Register = on => {
             key="master"
             label={m.isBusy ? 'Rewriting…' : 'Master prompt'}
             hotkey="m"
-            onPress={() => masterPrompt($)}
+            onPress={() => masterPrompt($, e.surface)}
           />
         </Box>
       </Box>
