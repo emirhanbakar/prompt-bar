@@ -43,3 +43,7 @@ To run it from a local folder instead, put `{ "env": { "CLAUDE_CODE_PLUGIN_DIRS"
 claude plugin validate .
 claude plugin test .
 ```
+
+## In the regular Claude chat
+
+Master prompt also works in claude.ai and the Claude app, through your personal preferences or a skill. See `claude-chat/HANDLEIDING.md` (Dutch).
