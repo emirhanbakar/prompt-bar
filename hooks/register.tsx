@@ -74,21 +74,30 @@ function tone(percent: number | null): 'success' | 'warning' | 'error' | 'inacti
   return 'success'
 }
 
-const SVG_COLOR = { success: '#3fa66b', warning: '#d99a22', error: '#d9534f', inactive: '#8a8a8a' }
+/** Two-stop gradients per tone, legible on light and dark grounds. */
+const GRADIENT = {
+  success: ['#2dd4bf', '#16a34a'],
+  warning: ['#fbbf24', '#f97316'],
+  error: ['#fb7185', '#e11d48'],
+  inactive: ['#9ca3af', '#9ca3af'],
+  cache: ['#60a5fa', '#2dd4bf'],
+} as const
 
-/** A donut ring as an SVG document, filled to `percent`. */
-export function ringSvg(percent: number | null): string {
-  const r = 9
+/** A ring as an SVG document, filled to `percent` with a gradient arc. */
+export function ringSvg(percent: number | null, kind: keyof typeof GRADIENT = tone(percent)): string {
+  const r = 14
   const c = 2 * Math.PI * r
   const p = Math.max(0, Math.min(100, percent ?? 0))
-  const color = SVG_COLOR[tone(percent)]
+  const [from, to] = GRADIENT[kind]
   const dash = ((p / 100) * c).toFixed(2)
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">` +
-    `<circle cx="12" cy="12" r="${r}" fill="none" stroke="#8a8a8a" stroke-opacity="0.3" stroke-width="3"/>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>` +
+    `<circle cx="18" cy="18" r="${r}" fill="none" stroke="#8a8f98" stroke-opacity="0.22" stroke-width="4.5"/>` +
     (p > 0
-      ? `<circle cx="12" cy="12" r="${r}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" ` +
-        `stroke-dasharray="${dash} ${c.toFixed(2)}" transform="rotate(-90 12 12)"/>`
+      ? `<circle cx="18" cy="18" r="${r}" fill="none" stroke="url(#g)" stroke-width="4.5" stroke-linecap="round" ` +
+        `stroke-dasharray="${dash} ${c.toFixed(2)}" transform="rotate(-90 18 18)"/>`
       : '') +
     `</svg>`
   )
@@ -111,9 +120,9 @@ function resetsIn(iso: string | null, now: number): string {
   if (!(ms > 0)) return ''
   const h = Math.floor(ms / 3_600_000)
   const d = Math.floor(h / 24)
-  if (d >= 1) return `, resets in ${d}d ${h % 24}h`
+  if (d >= 1) return `${d}d ${h % 24}u`
   const m = Math.ceil((ms % 3_600_000) / 60_000)
-  return h >= 1 ? `, resets in ${h}h ${m}m` : `, resets in ${m}m`
+  return h >= 1 ? `${h}u ${m}m` : `${m}m`
 }
 
 /** Reads Claude Code's own figures (no model call) into the atoms. */
@@ -318,70 +327,114 @@ export const register: Register = on => {
     const m = await read($, master)
     const now = await $.clock.now()
 
-    const ring = (name: string, percent: number | null, extra = '') => {
-      const alt = `${name}: ${label(percent)} used${extra}`
-      if (Svg) {
-        return (
-          <Box key={name} flexDirection="row" alignItems="center" gap="xs">
-            <Svg source={ringSvg(percent)} alt={alt} width={18} height={18} />
-            <Text size="footnote" tabular>
-              {name} {label(percent)}
-            </Text>
-          </Box>
-        )
-      }
-      return (
-        <Text key={name}>
-          <Text color={tone(percent)}>{ringGlyph(percent)}</Text> {name}{' '}
-          <Text dimColor>{label(percent)}</Text>
-        </Text>
-      )
-    }
-
     const cacheText =
-      c.isWarm === null ? 'cache –' : c.isWarm ? `cache warm ${c.minutesLeft}m` : 'cache cold'
-    const cacheColor = c.isWarm === null ? 'inactive' : c.isWarm ? 'success' : 'warning'
+      c.isWarm === null ? '–' : c.isWarm ? `warm · ${c.minutesLeft} min` : 'koud'
+    const cacheTone = c.isWarm === null ? 'inactive' : c.isWarm ? 'success' : 'warning'
 
-    const row = (
-      <Box flexDirection="row" alignItems="center" gap="md" justifyContent="space-between">
-        <Box flexDirection="row" alignItems="center" gap="md">
-          {ring('ctx', g.context)}
-          {ring('5h', g.fiveHour, resetsIn(g.fiveHourResets, now))}
-          {ring('7d', g.sevenDay, resetsIn(g.sevenDayResets, now))}
-          <Text color={cacheColor}>{Svg ? cacheText : `◆ ${cacheText}`}</Text>
-        </Box>
-        <Box flexDirection="row" alignItems="center" gap="sm">
-          {m.previous !== null && !m.isBusy && (
-            <Button key="undo" label="Undo" hotkey="u" onPress={() => undo($)} />
-          )}
-          <Button
-            key="master"
-            label={m.isBusy ? 'Rewriting…' : 'Master prompt'}
-            hotkey="m"
-            onPress={async () =>
-              isTerminal ? masterPrompt($) : masterFromField($, await read($, field))
-            }
-          />
-        </Box>
+    // Outside the terminal the app's own prompt box can't be read by a mod: the
+    // button works from this field, and the rewrite goes into the prompt box.
+    const draftField = (
+      <Input
+        key="draft"
+        rows={2}
+        placeholder="Typ hier je concept en druk op Master prompt (of Enter): de betere versie komt in je promptvak"
+        submitLabel="master"
+        value={draft}
+        onInput={value => void update($, field, () => value)}
+        onSubmit={value => void masterFromField($, value)}
+      />
+    )
+
+    const buttons = (
+      <Box flexDirection="row" alignItems="center" gap="sm">
+        {m.previous !== null && !m.isBusy && (
+          <Button key="undo" label="Undo" hotkey="u" variant="secondary" onPress={() => undo($)} />
+        )}
+        <Button
+          key="master"
+          label={m.isBusy ? 'Bezig…' : 'Master prompt'}
+          hotkey="m"
+          variant="primary"
+          onPress={async () =>
+            isTerminal ? masterPrompt($) : masterFromField($, await read($, field))
+          }
+        />
       </Box>
     )
 
-    if (isTerminal) return row
+    if (isTerminal || !Svg) {
+      // One calm line: coloured ring glyphs, dim labels, bold figures.
+      const item = (name: string, percent: number | null) => (
+        <Text key={name}>
+          <Text color={tone(percent)}>{ringGlyph(percent)}</Text> <Text dimColor>{name}</Text>{' '}
+          <Text weight="bold">{label(percent)}</Text>
+        </Text>
+      )
+      const row = (
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={2}>
+          <Box flexDirection="row" alignItems="center" gap={3} flexWrap="wrap">
+            {item('context', g.context)}
+            {item('5 uur', g.fiveHour)}
+            {item('7 dagen', g.sevenDay)}
+            <Text>
+              <Text color={cacheTone}>{c.isWarm ? '●' : '○'}</Text> <Text dimColor>cache</Text>{' '}
+              <Text weight="bold" color={cacheTone}>{cacheText}</Text>
+            </Text>
+          </Box>
+          {buttons}
+        </Box>
+      )
+      if (isTerminal) return row
+      return (
+        <Box flexDirection="column" gap="sm">
+          {row}
+          {draftField}
+        </Box>
+      )
+    }
 
-    // The app draws its own prompt box, which mods can't read: give the button a
-    // field of its own. The rewrite goes into the app's prompt box.
+    // The app: a ring per figure with its name above its value.
+    const gauge = (
+      name: string,
+      value: string,
+      svg: string,
+      alt: string,
+      note = '',
+    ) => (
+      <Box key={name} flexDirection="row" alignItems="center" gap="sm">
+        <Svg source={svg} alt={alt} width={32} height={32} />
+        <Box flexDirection="column">
+          <Text size="caption" dimColor>
+            {name}
+          </Text>
+          <Text weight="semibold" tabular>
+            {value}
+            {note ? <Text size="caption" dimColor>{`  ↻ ${note}`}</Text> : null}
+          </Text>
+        </Box>
+      </Box>
+    )
+    const fiveReset = resetsIn(g.fiveHourResets, now)
+    const sevenReset = resetsIn(g.sevenDayResets, now)
+    const cachePct = c.isWarm ? Math.min(100, (c.minutesLeft / 60) * 100) : 0
+
     return (
-      <Box flexDirection="column" gap="xs">
-        {row}
-        <Input
-          key="draft"
-          rows={2}
-          placeholder="Master prompt: type your draft here, then press Master prompt (or Enter)"
-          submitLabel="master"
-          value={draft}
-          onInput={value => void update($, field, () => value)}
-          onSubmit={value => void masterFromField($, value)}
-        />
+      <Box flexDirection="column" gap="sm">
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md" flexWrap="wrap">
+          <Box flexDirection="row" alignItems="center" gap="lg" flexWrap="wrap">
+            {gauge('Context', label(g.context), ringSvg(g.context), `Context: ${label(g.context)} vol`)}
+            {gauge('5 uur', label(g.fiveHour), ringSvg(g.fiveHour), `5-uurslimiet: ${label(g.fiveHour)} gebruikt`, fiveReset)}
+            {gauge('7 dagen', label(g.sevenDay), ringSvg(g.sevenDay), `7-daagse limiet: ${label(g.sevenDay)} gebruikt`, sevenReset)}
+            {gauge(
+              'Cache',
+              cacheText,
+              ringSvg(cachePct, c.isWarm ? 'cache' : 'inactive'),
+              `Prompt cache: ${cacheText}`,
+            )}
+          </Box>
+          {buttons}
+        </Box>
+        {draftField}
       </Box>
     )
   })

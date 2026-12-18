@@ -59,15 +59,22 @@ test('the bar shows rings and a warm cache, on every surface', async ($, on) => 
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ type: 'Text', text: /ctx/ }))?.text).toMatch(/ctx.*42%/)
-    expect((await ui.find({ type: 'Text', text: /5h/ }))?.text).toMatch(/5h.*64%/)
-    expect((await ui.find({ type: 'Text', text: /7d/ }))?.text).toMatch(/7d.*91%/)
-    expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache warm 38m/)
-    expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
-    if (surface === 'desktop') {
-      const svg = await ui.find({ type: 'Svg' })
-      expect(svg).toBeDefined()
+    const all = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text ?? ''
+    if (surface === 'terminal') {
+      expect(await all(/context/)).toMatch(/context 42%/)
+      expect(await all(/5 uur/)).toMatch(/5 uur 64%/)
+      expect(await all(/7 dagen/)).toMatch(/7 dagen 91%/)
+      expect(await all(/cache/)).toMatch(/cache warm · 38 min/)
+    } else {
+      // The app: a ring per figure, its name above its value.
+      expect(await all(/^Context$/)).toBe('Context')
+      expect(await all(/^42%/)).toBe('42%')
+      expect(await all(/^64%/)).toMatch(/64%\s+↻ 2u/)
+      expect(await all(/^91%/)).toBe('91%')
+      expect(await all(/^warm/)).toBe('warm · 38 min')
+      expect(await ui.find({ type: 'Svg' })).toBeDefined()
     }
+    expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
     await ui.unmount()
   }
   // Reading and drawing the figures never calls the model.
@@ -85,8 +92,8 @@ test('a cold cache and no subscription limits read as such', async ($, on) => {
   })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache cold/)
-  expect((await ui.find({ type: 'Text', text: /5h/ }))?.text).toMatch(/5h.*–/)
+  expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache koud/)
+  expect((await ui.find({ type: 'Text', text: /5 uur/ }))?.text).toMatch(/5 uur –/)
   await ui.unmount()
 })
 

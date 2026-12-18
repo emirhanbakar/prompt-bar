@@ -2,8 +2,8 @@
 
 A Claude Code mod that adds one bar above the prompt box:
 
-- **Rings** for how full the context window is (`ctx`) and how much of the 5-hour (`5h`) and 7-day (`7d`) usage limits you've used. Green under 60%, amber from 60%, red from 85%. In the Desktop app they're drawn as rings; in the terminal as ○ ◔ ◑ ◕ ●. The limits show `–` until Claude Code has a reading, and stay `–` if you're on an API key rather than a subscription.
-- **Prompt cache**: `cache warm 38m` with the minutes left, or `cache cold`. This uses Claude Code's own cache expiry time (one hour after your last request when the 1-hour cache is in use) and re-reads it every 15 seconds.
+- **Rings** for how full the context window is (Context) and how much of the 5-hour (5 uur) and 7-day (7 dagen) usage limits you've used, with the time until each limit resets. Green under 60%, amber from 60%, red from 85%. In the Desktop app they're drawn as rings; in the terminal as ○ ◔ ◑ ◕ ●. The limits show `–` until Claude Code has a reading, and stay `–` if you're on an API key rather than a subscription.
+- **Prompt cache**: `warm · 38 min` with a ring counting down the hour, or `koud` (cold). This uses Claude Code's own cache expiry time (one hour after your last request when the 1-hour cache is in use) and re-reads it every 15 seconds.
 - **Master prompt** button: rewrites the draft in your prompt box into a stronger, more ambitious prompt and puts it back in the box for you to read before sending. **Undo** puts your original draft back.
 
 The bar reads Claude Code's own numbers (`$.session.usage()` and the `session.measure` event) and makes no model calls. Only Master prompt (the button or `/master`) calls the model. It first asks your current model with the conversation as context, which the prompt cache serves while it's warm. If there is no conversation yet, it makes a plain call to `opus`.
