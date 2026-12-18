@@ -2,7 +2,7 @@
 
 A Claude Code mod that adds one bar above the prompt box:
 
-- **Rings** for how full the context window is (Context) and how much of the 5-hour (5 uur) and 7-day (7 dagen) usage limits you've used, with the time until each limit resets. Green under 60%, amber from 60%, red from 85%. In the Desktop app they're drawn as rings; in the terminal as ○ ◔ ◑ ◕ ●. The limits show `–` until Claude Code has a reading, and stay `–` if you're on an API key rather than a subscription.
+- **Rings** for how full the context window is (Context) and how much of the 5-hour (5 uur) and 7-day (7 dagen) usage limits you've used, with the time until each limit resets. Green under 60%, amber from 60%, red from 85%. In the Desktop app they're drawn as rings. In the terminal they're solid meters (`context ███░░░░░  42%`) that adapt to the window: 8-cell meters from 100 columns, 5-cell from 64, and a compact `ctx ◔  42% · 5u ○   7% · 7d ◑  51% · ● 38m` line below that. Percentages are fixed-width, so the bar never shifts as numbers change. Colours come from your Claude Code theme (light, dark, colour-blind), and with `NO_COLOR` or no colour terminal the meters and figures still read on their own. The limits show `–` until Claude Code has a reading, and stay `–` if you're on an API key rather than a subscription.
 - **Prompt cache**: `warm · 38 min` with a ring counting down the hour, or `koud` (cold). This uses Claude Code's own cache expiry time (one hour after your last request when the 1-hour cache is in use) and re-reads it every 15 seconds.
 - **Master prompt** button: rewrites the draft in your prompt box into a stronger, more ambitious prompt and puts it back in the box for you to read before sending. **Undo** puts your original draft back.
 

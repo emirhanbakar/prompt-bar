@@ -110,8 +110,27 @@ export function ringGlyph(percent: number | null): string {
   return steps[Math.min(4, Math.round((Math.max(0, percent) / 100) * 4))] ?? '●'
 }
 
-function label(percent: number | null): string {
-  return percent === null ? '–' : `${Math.round(percent)}%`
+/** Cells of a terminal meter that are filled: 0 only at 0%, all only at 100%. */
+export function meterFill(percent: number | null, cells: number): number {
+  if (percent === null || !(percent > 0)) return 0
+  if (percent >= 100) return cells
+  return Math.min(cells - 1, Math.max(1, Math.round((percent / 100) * cells)))
+}
+
+/** Which terminal layout fits the band's width in cells. */
+export function terminalLayout(columns: number): 'wide' | 'medium' | 'narrow' {
+  if (columns >= 100) return 'wide'
+  if (columns >= 64) return 'medium'
+  return 'narrow'
+}
+
+/** A value padded to a fixed width, so the bar never shifts as figures change. */
+export function fixed(text: string, width: number): string {
+  return text.length >= width ? text : ' '.repeat(width - text.length) + text
+}
+
+export function label(percent: number | null): string {
+  return percent === null ? '–' : `${Math.round(Math.max(0, percent))}%`
 }
 
 function resetsIn(iso: string | null, now: number): string {
@@ -341,7 +360,7 @@ export const register: Register = on => {
         submitLabel="master"
         value={draft}
         onInput={value => void update($, field, () => value)}
-        onSubmit={value => void masterFromField($, value)}
+        onSubmit={value => void $.clock.after(0, () => void masterFromField($, value))}
       />
     )
 
@@ -355,32 +374,61 @@ export const register: Register = on => {
           label={m.isBusy ? 'Bezig…' : 'Master prompt'}
           hotkey="m"
           variant="primary"
-          onPress={async () =>
-            isTerminal ? masterPrompt($) : masterFromField($, await read($, field))
-          }
+          onPress={async () => {
+            // The model call can outlast a press's 10 s bound: run it on a timer
+            // so the press answers at once.
+            const draftNow = isTerminal ? '' : await read($, field)
+            $.clock.after(0, () => void (isTerminal ? masterPrompt($) : masterFromField($, draftNow)))
+          }}
         />
       </Box>
     )
 
     if (isTerminal || !Svg) {
-      // One calm line: coloured ring glyphs, dim labels, bold figures.
-      const item = (name: string, percent: number | null) => (
-        <Text key={name}>
-          <Text color={tone(percent)}>{ringGlyph(percent)}</Text> <Text dimColor>{name}</Text>{' '}
-          <Text weight="bold">{label(percent)}</Text>
-        </Text>
-      )
-      const row = (
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={2}>
-          <Box flexDirection="row" alignItems="center" gap={3} flexWrap="wrap">
-            {item('context', g.context)}
-            {item('5 uur', g.fiveHour)}
-            {item('7 dagen', g.sevenDay)}
-            <Text>
-              <Text color={cacheTone}>{c.isWarm ? '●' : '○'}</Text> <Text dimColor>cache</Text>{' '}
-              <Text weight="bold" color={cacheTone}>{cacheText}</Text>
+      // The terminal: meters of █░ whose shape alone shows the level, so the bar
+      // still reads without colour (NO_COLOR, no TTY). Colours are theme keys,
+      // which follow light, dark and colour-blind themes; the engine draws and
+      // resets them per span, and the mod writes no escape codes of its own.
+      const layout = terminalLayout(e.props.bodyColumns)
+      const cells = layout === 'wide' ? 8 : 5
+      const sep = <Text dimColor>{layout === 'narrow' ? ' · ' : '  │  '}</Text>
+      const item = (name: string, short: string, percent: number | null) => {
+        const filled = meterFill(percent, cells)
+        const value = <Text weight="bold">{fixed(label(percent), 4)}</Text>
+        if (layout === 'narrow') {
+          return (
+            <Text key={name}>
+              <Text dimColor>{short}</Text> <Text color={tone(percent)}>{ringGlyph(percent)}</Text>{' '}
+              {value}
             </Text>
-          </Box>
+          )
+        }
+        return (
+          <Text key={name}>
+            <Text dimColor>{name}</Text> <Text color={tone(percent)}>{'█'.repeat(filled)}</Text>
+            <Text dimColor>{'░'.repeat(cells - filled)}</Text>{' '}
+            {value}
+          </Text>
+        )
+      }
+      const cacheMark = c.isWarm === null ? '·' : c.isWarm ? '●' : '○'
+      const cacheValue =
+        c.isWarm === null ? '–' : c.isWarm ? fixed(`${c.minutesLeft}m`, 3) : 'koud'
+      const row = (
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2} flexWrap="wrap">
+          <Text>
+            {item('context', 'ctx', g.context)}
+            {sep}
+            {item('5 uur', '5u', g.fiveHour)}
+            {sep}
+            {item('7 dagen', '7d', g.sevenDay)}
+            {sep}
+            <Text dimColor>{layout === 'narrow' ? '' : 'cache '}</Text>
+            <Text color={cacheTone}>{cacheMark}</Text>{' '}
+            <Text weight="bold" color={cacheTone}>
+              {layout === 'narrow' ? cacheValue : c.isWarm ? `warm ${cacheValue}` : cacheValue}
+            </Text>
+          </Text>
           {buttons}
         </Box>
       )

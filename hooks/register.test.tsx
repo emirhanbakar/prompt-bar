@@ -1,6 +1,19 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-import { IN_BOX, NO_DRAFT_HINT, NO_FIELD_DRAFT, extractPrompt, ringGlyph, toCache, toGauges } from './register'
+import {
+  IN_BOX,
+  NO_DRAFT_HINT,
+  NO_FIELD_DRAFT,
+  extractPrompt,
+  fixed,
+  label,
+  meterFill,
+  ringGlyph,
+  ringSvg,
+  terminalLayout,
+  toCache,
+  toGauges,
+} from './register'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -61,10 +74,10 @@ test('the bar shows rings and a warm cache, on every surface', async ($, on) => 
     const ui = await $.ui.mount({ ...BAND, surface })
     const all = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text ?? ''
     if (surface === 'terminal') {
-      expect(await all(/context/)).toMatch(/context 42%/)
-      expect(await all(/5 uur/)).toMatch(/5 uur 64%/)
-      expect(await all(/7 dagen/)).toMatch(/7 dagen 91%/)
-      expect(await all(/cache/)).toMatch(/cache warm · 38 min/)
+      expect(await all(/context/)).toMatch(/context ███░░░░░  42%/)
+      expect(await all(/5 uur/)).toMatch(/5 uur █████░░░  64%/)
+      expect(await all(/7 dagen/)).toMatch(/7 dagen ███████░  91%/)
+      expect(await all(/cache/)).toMatch(/cache ● warm 38m/)
     } else {
       // The app: a ring per figure, its name above its value.
       expect(await all(/^Context$/)).toBe('Context')
@@ -92,14 +105,14 @@ test('a cold cache and no subscription limits read as such', async ($, on) => {
   })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache koud/)
-  expect((await ui.find({ type: 'Text', text: /5 uur/ }))?.text).toMatch(/5 uur –/)
+  expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache ○ koud/)
+  expect((await ui.find({ type: 'Text', text: /5 uur/ }))?.text).toMatch(/5 uur ░░░░░░░░    –/)
   await ui.unmount()
 })
 
 test('Master prompt rewrites the draft and Undo puts it back', async ($, on) => {
   let box = 'make the login page better'
-  on('clock.now', () => ({ value: NOW }))
+  const clock = mock.clock(on, { now: NOW })
   const asked: string[] = []
   on('prompt.read', () => ({ value: { text: box, cursor: box.length } }))
   on('prompt.fill', (_, e) => {
@@ -123,19 +136,22 @@ test('Master prompt rewrites the draft and Undo puts it back', async ($, on) => 
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
+  await clock.advance(1)
   expect(box).toBe('Redesign the login page end to end, with tests.')
   // One try on the conversation, then the plain fallback, both carrying the draft.
   expect(asked.length).toBe(2)
   expect(asked.every(p => p.includes('make the login page better'))).toBe(true)
 
   await ui.press({ key: 'undo' })
+
+  await clock.advance(1)
   expect(box).toBe('make the login page better')
   await ui.unmount()
 })
 
 test('an empty draft calls no model', async ($, on) => {
   let calls = 0
-  on('clock.now', () => ({ value: NOW }))
+  const clock = mock.clock(on, { now: NOW })
   const toasts: string[] = []
   on('prompt.read', () => ({ value: { text: '   ', cursor: 0 } }))
   on('model.complete', () => {
@@ -149,6 +165,7 @@ test('an empty draft calls no model', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
+  await clock.advance(1)
   expect(calls).toBe(0)
   expect(toasts).toEqual([NO_DRAFT_HINT])
   await ui.unmount()
@@ -156,6 +173,7 @@ test('an empty draft calls no model', async ($, on) => {
   // In the app the button reads the bar's own field, empty here.
   const app = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await app.press({ key: 'master' })
+  await clock.advance(1)
   expect(calls).toBe(0)
   expect(toasts[1]).toBe(NO_FIELD_DRAFT)
   await app.unmount()
@@ -163,7 +181,7 @@ test('an empty draft calls no model', async ($, on) => {
 
 test('a draft edited while rewriting is not overwritten', async ($, on) => {
   let reads = 0
-  on('clock.now', () => ({ value: NOW }))
+  const clock = mock.clock(on, { now: NOW })
   let filled = false
   on('prompt.read', () => {
     reads++
@@ -180,6 +198,7 @@ test('a draft edited while rewriting is not overwritten', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
+  await clock.advance(1)
   expect(reads).toBe(2)
   expect(filled).toBe(false)
   await ui.unmount()
@@ -277,7 +296,7 @@ test('in the app the button rewrites the bar field into the prompt box', async (
   let box = ''
   let asked = ''
   const toasts: string[] = []
-  on('clock.now', () => ({ value: NOW }))
+  const clock = mock.clock(on, { now: NOW })
   on('model.complete', (_, e) => {
     asked = e.prompt
     return { value: { isAnswered: true, text: REWRITTEN, usage: {} as never } }
@@ -295,6 +314,7 @@ test('in the app the button rewrites the bar field into the prompt box', async (
   expect(await ui.find({ type: 'Input', key: 'draft' })).toBeDefined()
   await ui.input({ key: 'draft', text: 'maak een todo app', kind: 'change' })
   await ui.press({ key: 'master' })
+  await clock.advance(1)
 
   expect(asked).toContain('maak een todo app')
   expect(box).toBe('Build a todo app with tests and a clean UI.')
@@ -305,7 +325,7 @@ test('in the app the button rewrites the bar field into the prompt box', async (
 })
 
 test('Enter in the bar field does the same, and a refused box leaves the rewrite in the field', async ($, on) => {
-  on('clock.now', () => ({ value: NOW }))
+  const clock = mock.clock(on, { now: NOW })
   on('model.complete', () => ({
     value: { isAnswered: true, text: REWRITTEN, usage: {} as never },
   }))
@@ -316,6 +336,7 @@ test('Enter in the bar field does the same, and a refused box leaves the rewrite
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.input({ key: 'draft', text: 'maak een todo app' })
+  await clock.advance(1)
   const input = await ui.find({ type: 'Input', key: 'draft' })
   expect(input?.props?.value).toBe('Build a todo app with tests and a clean UI.')
   await ui.unmount()
@@ -326,4 +347,52 @@ test('the terminal bar has no field: its button reads the prompt box', async ($,
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Input' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('meters and figures hold their edges and their width', () => {
+  // Empty only at 0%, full only at 100%, never past it.
+  expect([0, 0.4, 1, 50, 99, 100, 140].map(p => meterFill(p, 8))).toEqual([0, 1, 1, 4, 7, 8, 8])
+  expect(meterFill(null, 8)).toBe(0)
+  expect(meterFill(-5, 8)).toBe(0)
+  // Every figure is four cells wide, so nothing beside it moves.
+  expect([0, 7, 42, 100].map(p => fixed(label(p), 4))).toEqual(['  0%', '  7%', ' 42%', '100%'])
+  expect(fixed(label(null), 4)).toBe('   –')
+  expect(label(-3)).toBe('0%')
+  // Rings: an empty track at 0% and for no reading, a full arc at 100% and past it.
+  expect(ringSvg(0)).not.toContain('stroke-dasharray')
+  expect(ringSvg(null)).not.toContain('stroke-dasharray')
+  expect(ringSvg(100)).toBe(ringSvg(140))
+  // The layout follows the band's width.
+  expect([40, 63, 64, 99, 100, 200].map(terminalLayout)).toEqual([
+    'narrow', 'narrow', 'medium', 'medium', 'wide', 'wide',
+  ])
+})
+
+test('the terminal bar fits a narrow window and a full one', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure({
+    ...MEASURE,
+    context: { tokens: 400_000, window: 400_000, percent: 100 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 0 }],
+  })
+
+  const text = async (columns: number) => {
+    const ui = await $.ui.mount({
+      ...BAND,
+      props: { ...BAND.props, bodyColumns: columns },
+      surface: 'terminal',
+    })
+    const t = (await ui.find({ type: 'Text', text: /cache|ctx/ }))?.text ?? ''
+    await ui.unmount()
+    return t
+  }
+
+  const narrow = await text(48)
+  expect(narrow).toBe('ctx ● 100% · 5u ○   0% · 7d ○    – · ● 38m')
+  expect(narrow.length).toBeLessThanOrEqual(48)
+  expect(await text(80)).toBe(
+    'context █████ 100%  │  5 uur ░░░░░   0%  │  7 dagen ░░░░░    –  │  cache ● warm 38m',
+  )
+  expect(await text(140)).toMatch(/^context ████████ 100%/)
 })
