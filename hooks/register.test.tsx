@@ -209,6 +209,7 @@ test('/master shows and copies the rewrite when the box refuses it', async ($, o
     value: { isAnswered: true, text: REWRITTEN, usage: {} as never },
   }))
   on('prompt.fill', () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 }))
+  on('prompt.suggest', () => ({ isShown: false }))
   on('ui.copy', (_, e) => {
     copied.push(e.text)
     return { value: { isCopied: true } } as never
@@ -243,4 +244,23 @@ test('the session registers /master', async ($, on) => {
   on('clock.every', () => ({ value: undefined }) as never)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(names).toEqual(['master'])
+})
+
+test('/master offers the rewrite as a Tab suggestion when the box refuses it', async ($, on) => {
+  const suggested: string[] = []
+  on('model.complete', () => ({
+    value: { isAnswered: true, text: REWRITTEN, usage: {} as never },
+  }))
+  on('prompt.fill', () => ({ isFilled: false, refusal: 'no_composer', text: '', cursor: 0 }))
+  on('prompt.suggest', (_, e) => {
+    suggested.push(e.text)
+    return { isShown: true }
+  })
+  on('ui.copy', () => ({ value: { isCopied: false, reason: 'no-surface' } }) as never)
+
+  const out = await $.command.run({ ...TYPED, args: 'maak een todo app' })
+  expect(suggested).toEqual(['Build a todo app with tests and a clean UI.'])
+  expect(out.text).toMatch(/press Tab/)
+  expect(out.text).not.toMatch(/copied/)
+  expect(out.text).toContain('Build a todo app with tests and a clean UI.')
 })

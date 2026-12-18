@@ -208,11 +208,16 @@ async function masterCommand($: Api, draft: string): Promise<{ text: string; isT
         isTextDisplayOnly: true,
       }
     }
-    // The box could not take it: show it here and put it on the clipboard.
+    // The box could not take it (the app draws its own): offer it as the box's
+    // dim suggestion, Tab to take, and show it here, copied, in case neither lands.
+    const suggested = await $.prompt.suggest({ text: r.text }).catch(() => ({ isShown: false }))
     const copied = await $.ui.copy({ text: r.text }).catch(() => ({ isCopied: false }))
+    const how = [
+      suggested.isShown ? 'press Tab in the prompt box to take it' : '',
+      copied.isCopied ? 'copied to your clipboard' : '',
+    ].filter(Boolean)
     return {
-      text:
-        `Master prompt${copied.isCopied ? ' (copied to your clipboard)' : ''}:\n\n${r.text}`,
+      text: `Master prompt${how.length ? ` (${how.join('; ')})` : ''}:\n\n${r.text}`,
       isTextDisplayOnly: true,
     }
   } finally {
