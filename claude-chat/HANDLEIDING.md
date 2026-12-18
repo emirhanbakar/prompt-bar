@@ -25,7 +25,7 @@ Ik weet niet zeker hoe de menu's op dit moment precies heten. Zie je een andere 
 **Voorkeuren (aanrader)**
 1. Open claude.ai of de Claude-app en ga naar **Settings** (instellingen), onderdeel **Profile** of **General**.
 2. Zoek het veld voor je persoonlijke voorkeuren. Het heet ongeveer "What personal preferences should Claude consider in responses?".
-3. Plak daar de hele inhoud van `voorkeuren.txt` (999 tekens). Staat er al tekst, zet dit er dan onder.
+3. Plak daar de hele inhoud van `voorkeuren.txt` (1195 tekens). Staat er al tekst, zet dit er dan onder.
 4. Sla op. Dit geldt voor claude.ai, de desktop-app en de mobiele app samen, omdat het bij je account hoort.
 
 **Skill (optioneel)**
@@ -41,7 +41,10 @@ Ik weet niet zeker hoe de menu's op dit moment precies heten. Zie je een andere 
 3. Je hoort **geen** todo-app terug te krijgen, maar één codeblok met een uitgebreide, betere prompt in het Nederlands en verder niets.
 4. Kopieer die prompt (knop rechtsboven het codeblok), pas hem aan en verstuur hem.
 
-Krijg je toch meteen een todo-app? Kijk dan of de voorkeuren zijn opgeslagen, of dat de skill aanstaat, en probeer het in een nieuwe chat.
+Krijg je toch meteen een todo-app, of zegt Claude dat het er een gaat bouwen?
+- Kijk of de voorkeuren echt zijn opgeslagen. Ze gelden alleen in chats die je daarna opent, dus test in een nieuwe chat.
+- Staat er nog een oudere versie van deze tekst? Vervang die dan door de nieuwe.
+- Zet ook de skill aan. Voorkeuren zijn voor Claude een richtlijn, geen harde regel. Met de skill erbij is de kans groter dat Claude `master:` herkent.
 
 ## Verschillen met de Claude Code-versie
 
@@ -49,7 +52,7 @@ Krijg je toch meteen een todo-app? Kijk dan of de voorkeuren zijn opgeslagen, of
 - **Begin met `master:`.** In de app kan `/` een menu openen. `master:` werkt altijd, en `/master` ook als het menu niet in de weg zit.
 - **Geen balk** met ringen en cachestatus.
 - **Geen apart model.** De herschrijving gebeurt door het model van die chat, binnen dat gesprek, en telt mee voor je gebruik zoals elk bericht.
-- **Algemener.** In Claude Code was de opdracht "a prompt for Claude Code, a coding agent", met files en tests. Voor de chat heb ik dat veranderd in "a prompt for Claude", met "files" → "details" en "tests" → "checks", zodat het ook voor andere taken dan code werkt. De rest is woordelijk gelijk.
+- **Algemener.** In Claude Code was de opdracht "a prompt for Claude Code, a coding agent", met files en tests. Voor de chat heb ik dat veranderd in "a prompt for Claude", met "files" → "details" en "tests" → "checks", zodat het ook voor andere taken dan code werkt. Ook staat er strenger bij dat Claude de taak niet zelf mag uitvoeren, met een voorbeeld; in de chat bleek dat nodig. De kwaliteitseisen zijn verder woordelijk gelijk.
 
 ## In elke Claude Code-sessie
 
