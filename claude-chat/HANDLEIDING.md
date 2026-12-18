@@ -23,8 +23,8 @@ Alleen **3. Master prompt** kan naar de gewone Claude-chat. De balk (1 en 2) is 
 Ik weet niet zeker hoe de menu's op dit moment precies heten. Zie je een andere naam, zoek dan het onderdeel dat er het meest op lijkt.
 
 **Voorkeuren (aanrader)**
-1. Open claude.ai of de Claude-app en ga naar **Settings** (instellingen), onderdeel **Profile** of **General**.
-2. Zoek het veld voor je persoonlijke voorkeuren. Het heet ongeveer "What personal preferences should Claude consider in responses?".
+1. Open claude.ai of de Claude-app en ga naar **Settings → Your Claude**.
+2. Bovenaan staat het veld **Instructions** (met de grijze voorbeeldtekst "e.g. keep explanations brief and to the point").
 3. Plak daar de hele inhoud van `voorkeuren.txt` (1195 tekens). Staat er al tekst, zet dit er dan onder.
 4. Sla op. Dit geldt voor claude.ai, de desktop-app en de mobiele app samen, omdat het bij je account hoort.
 
