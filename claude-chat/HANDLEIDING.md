@@ -30,8 +30,8 @@ Ik weet niet zeker hoe de menu's op dit moment precies heten. Zie je een andere 
 
 **Skill (optioneel)**
 1. Download `master-prompt-skill.zip` uit deze map op GitHub.
-2. Ga naar **Settings → Capabilities** (soms heet het **Skills**) en zet skills aan als dat nog niet zo is.
-3. Kies **Upload skill** en selecteer de zip.
+2. Zoek in **Settings** naar een onderdeel **Skills**: scroll onder **Capabilities** helemaal naar beneden, of kijk bij **Plugins**. Niet elk account toont het op dezelfde plek, en vind je het niet, sla de skill dan over: **Instructions** alleen is genoeg.
+3. Kies daar **Upload skill** (of iets vergelijkbaars) en selecteer de zip.
 4. Zet de skill **master-prompt** aan.
 
 ## Testen
