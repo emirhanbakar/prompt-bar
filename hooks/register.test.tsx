@@ -1,0 +1,171 @@
+import { expect, test } from 'claude-code/testing'
+
+import { extractPrompt, ringGlyph, toCache, toGauges } from './register'
+
+const BAND = {
+  plugin: 'prompt-bar',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 10,
+    bodyColumns: 100,
+    scroll: { offset: 0, bodyRows: 10 },
+    view: {},
+  },
+} as const
+
+const NOW = 1_800_000_000_000
+
+const MEASURE = {
+  context: { tokens: 84_000, window: 200_000, percent: 42 },
+  rateLimits: [
+    { kind: 'five_hour', percentUsed: 63.5, resetsAt: new Date(NOW + 2 * 3_600_000).toISOString() },
+    { kind: 'seven_day', percentUsed: 91 },
+  ],
+  promptCache: { isWarm: true, expiresAt: NOW + 37 * 60_000 + 5_000, ttl: '1h' as const },
+  changed: ['context', 'rateLimits', 'promptCache'] as ('context' | 'rateLimits' | 'promptCache')[],
+}
+
+test('pure helpers read the engine figures right', () => {
+  expect(toGauges(MEASURE)).toEqual({
+    context: 42,
+    fiveHour: 63.5,
+    sevenDay: 91,
+    fiveHourResets: MEASURE.rateLimits[0]!.resetsAt,
+    sevenDayResets: null,
+  })
+  expect(toCache(MEASURE, NOW)).toEqual({ isWarm: true, minutesLeft: 38 })
+  expect(toCache({ promptCache: { isWarm: true, expiresAt: NOW - 1, ttl: '1h' } }, NOW)).toEqual({
+    isWarm: false,
+    minutesLeft: 0,
+  })
+  expect(toCache({}, NOW)).toEqual({ isWarm: null, minutesLeft: 0 })
+  expect([null, 0, 30, 50, 70, 100].map(ringGlyph)).toEqual(['○', '○', '◔', '◑', '◕', '●'])
+  expect(extractPrompt('sure!\n<prompt>\nDo it well.\n</prompt>')).toBe('Do it well.')
+  expect(extractPrompt('  plain reply ')).toBe('plain reply')
+})
+
+test('the bar shows rings and a warm cache, on every surface', async ($, on) => {
+  let modelCalls = 0
+  on('model.complete', () => {
+    modelCalls++
+    return { value: { isAnswered: true, text: '', usage: {} as never } }
+  })
+  on('clock.now', () => ({ value: NOW }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure(MEASURE)
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /ctx/ }))?.text).toMatch(/ctx.*42%/)
+    expect((await ui.find({ type: 'Text', text: /5h/ }))?.text).toMatch(/5h.*64%/)
+    expect((await ui.find({ type: 'Text', text: /7d/ }))?.text).toMatch(/7d.*91%/)
+    expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache warm 38m/)
+    expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
+    if (surface === 'desktop') {
+      const svg = await ui.find({ type: 'Svg' })
+      expect(svg).toBeDefined()
+    }
+    await ui.unmount()
+  }
+  // Reading and drawing the figures never calls the model.
+  expect(modelCalls).toBe(0)
+})
+
+test('a cold cache and no subscription limits read as such', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure({
+    context: { window: 200_000 },
+    rateLimits: [],
+    promptCache: { isWarm: false, ttl: '1h' },
+    changed: ['context', 'promptCache'],
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /cache/ }))?.text).toMatch(/cache cold/)
+  expect((await ui.find({ type: 'Text', text: /5h/ }))?.text).toMatch(/5h.*–/)
+  await ui.unmount()
+})
+
+test('Master prompt rewrites the draft and Undo puts it back', async ($, on) => {
+  let box = 'make the login page better'
+  on('clock.now', () => ({ value: NOW }))
+  const asked: string[] = []
+  on('prompt.read', () => ({ value: { text: box, cursor: box.length } }))
+  on('prompt.fill', (_, e) => {
+    box = e.text
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+  on('model.complete', (_, e) => {
+    asked.push(e.prompt)
+    // The first try rides the conversation; say it had nothing, so the plain call runs.
+    if ('from' in e && e.from) {
+      return { value: { isAnswered: false, reason: 'empty-reply', usage: {} as never } }
+    }
+    return {
+      value: {
+        isAnswered: true,
+        text: '<prompt>Redesign the login page end to end, with tests.</prompt>',
+        usage: { input_tokens: 1, output_tokens: 1 } as never,
+      },
+    }
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+  expect(box).toBe('Redesign the login page end to end, with tests.')
+  // One try on the conversation, then the plain fallback, both carrying the draft.
+  expect(asked.length).toBe(2)
+  expect(asked.every(p => p.includes('make the login page better'))).toBe(true)
+
+  await ui.press({ key: 'undo' })
+  expect(box).toBe('make the login page better')
+  await ui.unmount()
+})
+
+test('an empty draft calls no model', async ($, on) => {
+  let calls = 0
+  on('clock.now', () => ({ value: NOW }))
+  const toasts: string[] = []
+  on('prompt.read', () => ({ value: { text: '   ', cursor: 0 } }))
+  on('model.complete', () => {
+    calls++
+    return { value: { isAnswered: true, text: 'x', usage: {} as never } }
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined } as never
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'master' })
+  expect(calls).toBe(0)
+  expect(toasts.join(' ')).toMatch(/type a draft/)
+  await ui.unmount()
+})
+
+test('a draft edited while rewriting is not overwritten', async ($, on) => {
+  let reads = 0
+  on('clock.now', () => ({ value: NOW }))
+  let filled = false
+  on('prompt.read', () => {
+    reads++
+    const text = reads === 1 ? 'first draft' : 'first draft, then more typing'
+    return { value: { text, cursor: text.length } }
+  })
+  on('prompt.fill', (_, e) => {
+    filled = true
+    return { isFilled: true, text: e.text, cursor: 0 }
+  })
+  on('model.complete', () => ({
+    value: { isAnswered: true, text: '<prompt>Better.</prompt>', usage: {} as never },
+  }))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+  expect(filled).toBe(false)
+  await ui.unmount()
+})

@@ -1,0 +1,37 @@
+/** The figures the bar draws, copied from Claude Code's own usage readings. */
+export type Gauges = {
+  /** Context window fill, 0-100, or null before the first response. */
+  context: number | null
+  /** 5-hour usage limit used, 0-100, or null when there is no reading. */
+  fiveHour: number | null
+  /** 7-day usage limit used, 0-100, or null when there is no reading. */
+  sevenDay: number | null
+  /** When each limit resets (ISO), when known. */
+  fiveHourResets: string | null
+  sevenDayResets: string | null
+}
+
+/** The prompt cache as the bar shows it. */
+export type Cache = {
+  /** null before the first response. */
+  isWarm: boolean | null
+  /** Whole minutes left while warm (rounded up). */
+  minutesLeft: number
+}
+
+/** The Master prompt button's state. */
+export type Master = {
+  isBusy: boolean
+  /** The draft as it was before the last rewrite, for Undo. */
+  previous: string | null
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'prompt-bar': {
+      gauges: Shaped<Gauges>
+      cache: Shaped<Cache>
+      master: Shaped<Master>
+    }
+  }
+}

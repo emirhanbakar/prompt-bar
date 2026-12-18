@@ -1,1 +1,45 @@
 # prompt-bar
+
+A Claude Code mod that adds one bar above the prompt box:
+
+- **Rings** for how full the context window is (`ctx`) and how much of the 5-hour (`5h`) and 7-day (`7d`) usage limits you've used. Green under 60%, amber from 60%, red from 85%. In the Desktop app they're drawn as rings; in the terminal as ○ ◔ ◑ ◕ ●. The limits show `–` until Claude Code has a reading, and stay `–` if you're on an API key rather than a subscription.
+- **Prompt cache**: `cache warm 38m` with the minutes left, or `cache cold`. This uses Claude Code's own cache expiry time (one hour after your last request when the 1-hour cache is in use) and re-reads it every 15 seconds.
+- **Master prompt** button: rewrites the draft in your prompt box into a stronger, more ambitious prompt and puts it back in the box for you to read before sending. **Undo** puts your original draft back.
+
+The bar reads Claude Code's own numbers (`$.session.usage()` and the `session.measure` event) and makes no model calls. Only a press of Master prompt calls the model. It first asks your current model with the conversation as context, which the prompt cache serves while it's warm. If there is no conversation yet, it makes a plain call to `opus`.
+
+## Using it
+
+- Desktop app: click **Master prompt** (or **Undo**).
+- Terminal: click the button, or press `ctrl+x tab` to focus the bar, then `m` (Master prompt) or `u` (Undo).
+- If you keep typing while a rewrite runs, the mod leaves your newer draft alone.
+- Collapse the bar with `ctrl+x ctrl+a` or its `[-]`.
+
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install prompt-bar --marketplace emirhanbakar/prompt-bar
+```
+
+Or from a shell:
+
+```
+claude plugin install prompt-bar --marketplace emirhanbakar/prompt-bar
+```
+
+Answer `y` to add the marketplace, then pick the user scope. Installed at the user scope, it also loads in the Desktop app's local Code sessions. In the Desktop app itself, where `/plugin` doesn't run: click + next to the prompt box, then Plugins, Add marketplace with `emirhanbakar/prompt-bar`, then Add plugin.
+
+This repository is private: installing needs a machine signed in to GitHub with access to it (an SSH key, or `gh auth login` then `gh auth setup-git`).
+
+To update later: `claude plugin update prompt-bar`, then `/reload-plugins`.
+
+To run it from a local folder instead, put `{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "/path/to/prompt-bar" } }` in `~/.claude/settings.json`, or start one session with `claude --plugin-dir /path/to/prompt-bar`.
+
+## Develop
+
+```
+claude plugin validate .
+claude plugin test .
+```
