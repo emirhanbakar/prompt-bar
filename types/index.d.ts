@@ -32,6 +32,8 @@ declare module 'claude-code' {
       gauges: Shaped<Gauges>
       cache: Shaped<Cache>
       master: Shaped<Master>
+      /** The bar's own draft field, outside the terminal. */
+      field: Shaped<string>
     }
   }
 }

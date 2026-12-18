@@ -11,7 +11,8 @@ The bar reads Claude Code's own numbers (`$.session.usage()` and the `session.me
 ## Using it
 
 - **Terminal:** type your draft, then click **Master prompt**, or press `ctrl+x tab` to focus the bar and then `m`. `u` is Undo.
-- **Desktop app (and anywhere):** type `/master` followed by your draft, e.g. `/master make a todo app`, and press Enter. The app draws its own prompt box, which mods can't read, so the button can't see your draft there; `/master` hands the draft over directly. The stronger version lands in your prompt box to read before sending. If the box can't take it, it's offered as the prompt box's grey suggestion (press Tab to take it), shown in the transcript and copied to your clipboard, whichever of those the app allows.
+- **Desktop app (and VS Code, mobile):** the app draws its own prompt box, which mods can't read, so the bar has a field of its own under the rings. Type your draft there and press **Master prompt** (or Enter in the field). The stronger version lands in your prompt box to read before sending. If the app's box refuses it, it stays in the bar's field, is offered as the prompt box's grey suggestion (Tab to take it) and copied to your clipboard, whichever the app allows.
+- **Anywhere:** `/master` followed by your draft, e.g. `/master make a todo app`, does the same.
 - If you keep typing while a rewrite runs, the mod leaves your newer draft alone.
 - Collapse the bar with `ctrl+x ctrl+a` or its `[-]`.
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NO_DRAFT_HINT, NO_DRAFT_HINT_APP, extractPrompt, ringGlyph, toCache, toGauges } from './register'
+import { IN_BOX, NO_DRAFT_HINT, NO_FIELD_DRAFT, extractPrompt, ringGlyph, toCache, toGauges } from './register'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -114,7 +114,7 @@ test('Master prompt rewrites the draft and Undo puts it back', async ($, on) => 
     }
   })
 
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
   expect(box).toBe('Redesign the login page end to end, with tests.')
   // One try on the conversation, then the plain fallback, both carrying the draft.
@@ -146,11 +146,11 @@ test('an empty draft calls no model', async ($, on) => {
   expect(toasts).toEqual([NO_DRAFT_HINT])
   await ui.unmount()
 
-  // In the app the box is its own and reads empty: point to /master instead.
+  // In the app the button reads the bar's own field, empty here.
   const app = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await app.press({ key: 'master' })
   expect(calls).toBe(0)
-  expect(toasts[1]).toBe(NO_DRAFT_HINT_APP)
+  expect(toasts[1]).toBe(NO_FIELD_DRAFT)
   await app.unmount()
 })
 
@@ -171,8 +171,9 @@ test('a draft edited while rewriting is not overwritten', async ($, on) => {
     value: { isAnswered: true, text: '<prompt>Better.</prompt>', usage: {} as never },
   }))
 
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'master' })
+  expect(reads).toBe(2)
   expect(filled).toBe(false)
   await ui.unmount()
 })
@@ -263,4 +264,59 @@ test('/master offers the rewrite as a Tab suggestion when the box refuses it', a
   expect(out.text).toMatch(/press Tab/)
   expect(out.text).not.toMatch(/copied/)
   expect(out.text).toContain('Build a todo app with tests and a clean UI.')
+})
+
+test('in the app the button rewrites the bar field into the prompt box', async ($, on) => {
+  let box = ''
+  let asked = ''
+  const toasts: string[] = []
+  on('clock.now', () => ({ value: NOW }))
+  on('model.complete', (_, e) => {
+    asked = e.prompt
+    return { value: { isAnswered: true, text: REWRITTEN, usage: {} as never } }
+  })
+  on('prompt.fill', (_, e) => {
+    box = e.text
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined } as never
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Input', key: 'draft' })).toBeDefined()
+  await ui.input({ key: 'draft', text: 'maak een todo app', kind: 'change' })
+  await ui.press({ key: 'master' })
+
+  expect(asked).toContain('maak een todo app')
+  expect(box).toBe('Build a todo app with tests and a clean UI.')
+  expect(toasts).toEqual([IN_BOX])
+  // The field empties once the rewrite is in the box.
+  expect((await ui.find({ type: 'Input', key: 'draft' }))?.props?.value ?? '').toBe('')
+  await ui.unmount()
+})
+
+test('Enter in the bar field does the same, and a refused box leaves the rewrite in the field', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('model.complete', () => ({
+    value: { isAnswered: true, text: REWRITTEN, usage: {} as never },
+  }))
+  on('prompt.fill', () => ({ isFilled: false, text: '', cursor: 0 }))
+  on('prompt.suggest', () => ({ isShown: true }))
+  on('ui.copy', () => ({ value: { isCopied: true } }) as never)
+  on('ui.toast', () => ({ value: undefined }) as never)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.input({ key: 'draft', text: 'maak een todo app' })
+  const input = await ui.find({ type: 'Input', key: 'draft' })
+  expect(input?.props?.value).toBe('Build a todo app with tests and a clean UI.')
+  await ui.unmount()
+})
+
+test('the terminal bar has no field: its button reads the prompt box', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Input' })).toBeUndefined()
+  await ui.unmount()
 })

@@ -21,6 +21,8 @@ const master = atom(
   { isBusy: false, previous: null },
   { shape: 'master-1' },
 )
+// Outside the terminal the app's prompt box can't be read, so the bar has its own field.
+const field = atom({ plugin: 'prompt-bar', key: 'field' } as const, '', { shape: 'field-1' })
 
 /** The model a press of Master prompt uses when it cannot ride the conversation. */
 const REWRITE_MODEL = 'opus'
@@ -153,18 +155,15 @@ async function rewrite($: Api, draft: string): Promise<Rewrite> {
 }
 
 /** What the Master prompt button says when it cannot see the draft. */
-export const NO_DRAFT_HINT_APP =
-  "Master prompt: this app's prompt box can't be read by mods. Type /master followed by your draft instead."
 export const NO_DRAFT_HINT = 'Master prompt: type a draft in the prompt box first'
 
-/** The button: reads the draft from the box, rewrites it and puts it back. */
-async function masterPrompt($: Api, surface: string): Promise<void> {
+/** The button in the terminal: reads the draft from the box, rewrites it and puts it back. */
+async function masterPrompt($: Api): Promise<void> {
   const state = await read($, master)
   if (state.isBusy) return
   const { text: draft } = await $.prompt.read()
   if (!draft.trim()) {
-    // Outside the terminal the app draws its own prompt box, which mods cannot read.
-    $.ui.toast(surface === 'terminal' ? NO_DRAFT_HINT : NO_DRAFT_HINT_APP, { timeoutMs: 8000 })
+    $.ui.toast(NO_DRAFT_HINT)
     return
   }
   await update($, master, m => ({ ...m, isBusy: true }))
@@ -191,6 +190,28 @@ async function masterPrompt($: Api, surface: string): Promise<void> {
   }
 }
 
+/**
+ * Puts a rewrite in the prompt box; where the box won't take it, offers it as the
+ * box's dim suggestion (Tab to take) and copies it. Says which of those landed.
+ */
+async function deliver($: Api, text: string, draft: string): Promise<{ isFilled: boolean; how: string[] }> {
+  const filled = await $.prompt.fill({ text, mode: 'replace' })
+  if (filled.isFilled) {
+    await update($, master, m => ({ ...m, previous: draft }))
+    return { isFilled: true, how: [] }
+  }
+  const suggested = await $.prompt.suggest({ text }).catch(() => ({ isShown: false }))
+  const copied = await $.ui.copy({ text }).catch(() => ({ isCopied: false }))
+  const how = [
+    suggested.isShown ? 'press Tab in the prompt box to take it' : '',
+    copied.isCopied ? 'copied to your clipboard' : '',
+  ].filter(Boolean)
+  return { isFilled: false, how }
+}
+
+export const IN_BOX = 'Master prompt: the stronger version is in your prompt box. Read it, then send it.'
+export const NO_FIELD_DRAFT = "Master prompt: type your draft in the bar's field first"
+
 /** `/master <draft>`: works on every surface, the app's own prompt box included. */
 async function masterCommand($: Api, draft: string): Promise<{ text: string; isTextDisplayOnly: true }> {
   if (!draft.trim()) {
@@ -200,25 +221,43 @@ async function masterCommand($: Api, draft: string): Promise<{ text: string; isT
   try {
     const r = await rewrite($, draft)
     if ('error' in r) return { text: `Master prompt: ${r.error}.`, isTextDisplayOnly: true }
-    const filled = await $.prompt.fill({ text: r.text, mode: 'replace' })
-    if (filled.isFilled) {
-      await update($, master, m => ({ ...m, previous: draft }))
-      return {
-        text: 'Master prompt: the stronger version is in your prompt box. Read it, then send it.',
-        isTextDisplayOnly: true,
-      }
-    }
-    // The box could not take it (the app draws its own): offer it as the box's
-    // dim suggestion, Tab to take, and show it here, copied, in case neither lands.
-    const suggested = await $.prompt.suggest({ text: r.text }).catch(() => ({ isShown: false }))
-    const copied = await $.ui.copy({ text: r.text }).catch(() => ({ isCopied: false }))
-    const how = [
-      suggested.isShown ? 'press Tab in the prompt box to take it' : '',
-      copied.isCopied ? 'copied to your clipboard' : '',
-    ].filter(Boolean)
+    const d = await deliver($, r.text, draft)
+    if (d.isFilled) return { text: IN_BOX, isTextDisplayOnly: true }
     return {
-      text: `Master prompt${how.length ? ` (${how.join('; ')})` : ''}:\n\n${r.text}`,
+      text: `Master prompt${d.how.length ? ` (${d.how.join('; ')})` : ''}:\n\n${r.text}`,
       isTextDisplayOnly: true,
+    }
+  } finally {
+    await update($, master, m => ({ ...m, isBusy: false }))
+  }
+}
+
+/** The button outside the terminal: rewrites the bar's own field into the prompt box. */
+async function masterFromField($: Api, draft: string): Promise<void> {
+  const state = await read($, master)
+  if (state.isBusy) return
+  if (!draft.trim()) {
+    $.ui.toast(NO_FIELD_DRAFT)
+    return
+  }
+  await update($, master, m => ({ ...m, isBusy: true }))
+  try {
+    const r = await rewrite($, draft)
+    if ('error' in r) {
+      $.ui.toast(`Master prompt: ${r.error}; your draft is still in the field`)
+      return
+    }
+    const d = await deliver($, r.text, draft)
+    if (d.isFilled) {
+      await update($, field, () => '')
+      $.ui.toast(IN_BOX)
+    } else {
+      // The box refused it: leave the rewrite in the field to read and copy.
+      await update($, field, () => r.text)
+      $.ui.toast(
+        `Master prompt: the stronger version is in the bar's field${d.how.length ? ` (${d.how.join('; ')})` : ''}`,
+        { timeoutMs: 8000 },
+      )
     }
   } finally {
     await update($, master, m => ({ ...m, isBusy: false }))
@@ -270,7 +309,9 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
 
     const els = $.ui.resolve(e)
-    const { Box, Text, Button } = els
+    const { Box, Text, Button, Input } = els
+    const isTerminal = e.surface === 'terminal'
+    const draft = isTerminal ? '' : await read($, field)
     const Svg = 'Svg' in els ? els.Svg : undefined
     const g = await read($, gauges)
     const c = await read($, cache)
@@ -301,7 +342,7 @@ export const register: Register = on => {
       c.isWarm === null ? 'cache –' : c.isWarm ? `cache warm ${c.minutesLeft}m` : 'cache cold'
     const cacheColor = c.isWarm === null ? 'inactive' : c.isWarm ? 'success' : 'warning'
 
-    return (
+    const row = (
       <Box flexDirection="row" alignItems="center" gap="md" justifyContent="space-between">
         <Box flexDirection="row" alignItems="center" gap="md">
           {ring('ctx', g.context)}
@@ -317,9 +358,30 @@ export const register: Register = on => {
             key="master"
             label={m.isBusy ? 'Rewriting…' : 'Master prompt'}
             hotkey="m"
-            onPress={() => masterPrompt($, e.surface)}
+            onPress={async () =>
+              isTerminal ? masterPrompt($) : masterFromField($, await read($, field))
+            }
           />
         </Box>
+      </Box>
+    )
+
+    if (isTerminal) return row
+
+    // The app draws its own prompt box, which mods can't read: give the button a
+    // field of its own. The rewrite goes into the app's prompt box.
+    return (
+      <Box flexDirection="column" gap="xs">
+        {row}
+        <Input
+          key="draft"
+          rows={2}
+          placeholder="Master prompt: type your draft here, then press Master prompt (or Enter)"
+          submitLabel="master"
+          value={draft}
+          onInput={value => void update($, field, () => value)}
+          onSubmit={value => void masterFromField($, value)}
+        />
       </Box>
     )
   })
