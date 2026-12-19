@@ -387,7 +387,9 @@ export const register: Register = on => {
         // Two rows: the app then gives the field the full width (one row it
         // draws narrow, whatever Box holds it).
         rows={2}
-        placeholder="Typ hier je concept: Enter of ✦ Master prompt zet de betere versie in je promptvak"
+        // Two lines for two rows: the field reads evenly filled, not top-heavy
+        // (the field's font and alignment are the app's, not a mod's).
+        placeholder={'Typ hier je concept\nEnter of ✦ Master prompt zet de betere versie in je promptvak'}
         submitLabel="Enter ↵"
         value={draft}
         onInput={value => void update($, field, () => value)}
