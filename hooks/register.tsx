@@ -562,7 +562,10 @@ export const register: Register = on => {
           </Box>
           {appButtons}
         </Box>
-        {draftField}
+        {/* One line keeps its text centred; the Box gives it the full width. */}
+        <Box key="draft-row" flexDirection="column" alignItems="stretch" width="100%">
+          {draftField}
+        </Box>
       </Box>
     )
   })
