@@ -407,7 +407,14 @@ export const register: Register = on => {
     if (await read($, hidden)) {
       return (
         <Box flexDirection="row" alignItems="center">
-          <Button key="show" label="Prompt bar tonen" hotkey="b" plain dimColor onPress={() => showBar($)}>
+          <Button
+            key="show"
+            label="Prompt bar tonen"
+            hotkey={isTerminal ? 'b' : undefined}
+            plain
+            dimColor
+            onPress={() => showBar($)}
+          >
             ▴ Prompt bar
           </Button>
         </Box>
@@ -417,7 +424,8 @@ export const register: Register = on => {
       <Button
         key="hide"
         label="Prompt bar verbergen"
-        hotkey="x"
+        // A key letter only where there is no pointer to click it with.
+        hotkey={isTerminal ? 'x' : undefined}
         plain
         dimColor
         onPress={() => update($, hidden, () => true)}
@@ -609,12 +617,13 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Button>
-        {hideButton}
       </Box>
     )
 
+    // The bar's content on the left, the ✕ alone in the top right corner.
     return (
-      <Box flexDirection="column" gap="sm">
+      <Box flexDirection="row" alignItems="flex-start" gap="sm">
+        <Box flexDirection="column" gap="sm" flexGrow={1} flexShrink={1}>
         <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
           <Box flexDirection="row" alignItems="center" gap="lg" flexWrap="wrap" flexShrink={1}>
             {gauge('Context', label(g.context), ringSvg(g.context), `Context: ${label(g.context)} vol`, tone(g.context))}
@@ -631,6 +640,8 @@ export const register: Register = on => {
           {appButtons}
         </Box>
         {draftField}
+        </Box>
+        {hideButton}
       </Box>
     )
   })

@@ -540,8 +540,14 @@ test('the ✕ closes the bar to one button that brings it back, typing kept', as
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     if (surface === 'desktop') await ui.input({ key: 'draft', text: 'half getypt', kind: 'change' })
+    // In the app, the ✕ and the way back are clicked: no key letter on them.
+    const hide = await ui.find({ type: 'Button', key: 'hide' })
+    expect(hide?.props?.hotkey).toBe(surface === 'terminal' ? 'x' : undefined)
     await ui.press({ key: 'hide' })
     await clock.advance(1)
+    expect((await ui.find({ type: 'Button', key: 'show' }))?.props?.hotkey).toBe(
+      surface === 'terminal' ? 'b' : undefined,
+    )
     // Closed: no figures, no field, no Master prompt; only the way back.
     expect(await ui.find({ type: 'Button', key: 'show' })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'master' })).toBeUndefined()
