@@ -384,6 +384,9 @@ export const register: Register = on => {
     const draftField = (
       <Input
         key="draft"
+        // Two rows: the app then gives the field the full width (one row it
+        // draws narrow, whatever Box holds it).
+        rows={2}
         placeholder="Typ hier je concept: Enter of ✦ Master prompt zet de betere versie in je promptvak"
         submitLabel="Enter ↵"
         value={draft}
@@ -562,10 +565,7 @@ export const register: Register = on => {
           </Box>
           {appButtons}
         </Box>
-        {/* One line keeps its text centred; the Box gives it the full width. */}
-        <Box key="draft-row" flexDirection="column" alignItems="stretch" width="100%">
-          {draftField}
-        </Box>
+        {draftField}
       </Box>
     )
   })
