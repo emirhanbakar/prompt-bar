@@ -384,12 +384,16 @@ export const register: Register = on => {
     const draftField = (
       <Input
         key="draft"
-        rows={2}
-        placeholder="Typ hier je concept en druk op Master prompt (of Enter): de betere versie komt in je promptvak"
-        submitLabel="master"
+        placeholder="Typ hier je concept: Enter of ✦ Master prompt zet de betere versie in je promptvak"
+        submitLabel="Enter ↵"
         value={draft}
         onInput={value => void update($, field, () => value)}
-        onSubmit={value => void $.clock.after(0, () => void masterFromField($, value))}
+        onSubmit={async value => {
+          // Some apps send the field's submit control without its text: then
+          // use what was typed, which every change has already stored.
+          const draftNow = value.trim() ? value : await read($, field)
+          $.clock.after(0, () => void masterFromField($, draftNow))
+        }}
       />
     )
 
@@ -507,14 +511,13 @@ export const register: Register = on => {
     // Button (plain, its own Box showing), pressed like any other.
     const masterBg = m.isBusy ? MASTER_COLOR.busy : MASTER_COLOR.rest
     const appButtons = (
-      <Box flexDirection="row" alignItems="center" gap="sm">
+      <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={0}>
         {m.previous !== null && !m.isBusy && (
           <Button key="undo" label="Undo" hotkey="u" variant="secondary" onPress={() => undo($)} />
         )}
         <Button
           key="master"
           label={m.isBusy ? 'Bezig…' : 'Master prompt'}
-          hotkey="m"
           plain
           onPress={async () => {
             const draftNow = await read($, field)
@@ -526,8 +529,8 @@ export const register: Register = on => {
             flexDirection="row"
             alignItems="center"
             gap="xs"
-            paddingX="md"
-            paddingY="xs"
+            paddingX="sm"
+            paddingY={0}
             borderStyle="round"
             borderColor={masterBg}
             backgroundColor={masterBg}
@@ -544,8 +547,8 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap="sm">
-        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md" flexWrap="wrap">
-          <Box flexDirection="row" alignItems="center" gap="lg" flexWrap="wrap">
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md">
+          <Box flexDirection="row" alignItems="center" gap="lg" flexWrap="wrap" flexShrink={1}>
             {gauge('Context', label(g.context), ringSvg(g.context), `Context: ${label(g.context)} vol`, tone(g.context))}
             {gauge('5 uur', label(g.fiveHour), ringSvg(g.fiveHour), `5-uurslimiet: ${label(g.fiveHour)} gebruikt`, tone(g.fiveHour), fiveReset)}
             {gauge('7 dagen', label(g.sevenDay), ringSvg(g.sevenDay), `7-daagse limiet: ${label(g.sevenDay)} gebruikt`, tone(g.sevenDay), sevenReset)}

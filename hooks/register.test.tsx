@@ -434,3 +434,24 @@ test('in the app, a nearly spent limit says so and Master prompt is coloured', a
   expect((await ui.find({ type: 'Text', text: /^Master prompt$/ }))?.text).toBe('Master prompt')
   await ui.unmount()
 })
+
+test("the field's submit control works even when the app sends it without text", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const asked: string[] = []
+  on('model.complete', (_, e) => {
+    asked.push(JSON.stringify(e))
+    return { value: { isAnswered: true, text: REWRITTEN, usage: {} as never } }
+  })
+  on('prompt.fill', (_, e) => ({ isFilled: true, text: e.text, cursor: 0 }))
+  on('ui.toast', () => ({ value: undefined }) as never)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.input({ key: 'draft', text: 'maak een todo app', kind: 'change' })
+  await ui.input({ key: 'draft', text: '' })
+  await clock.advance(1)
+  expect(asked.length).toBe(1)
+  expect(asked[0]).toContain('maak een todo app')
+  // Rewritten into the prompt box, the field is cleared.
+  expect((await ui.find({ type: 'Input', key: 'draft' }))?.props?.value).toBe('')
+  await ui.unmount()
+})
