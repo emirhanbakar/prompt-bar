@@ -67,12 +67,35 @@ export function toCache(usage: Pick<SessionUsage, 'promptCache'>, now: number): 
   return { isWarm, minutesLeft: isWarm ? Math.ceil(left / 60_000) : 0 }
 }
 
-function tone(percent: number | null): 'success' | 'warning' | 'error' | 'inactive' {
+export function tone(percent: number | null): 'success' | 'warning' | 'error' | 'inactive' {
   if (percent === null) return 'inactive'
   if (percent >= 85) return 'error'
   if (percent >= 60) return 'warning'
   return 'success'
 }
+
+/**
+ * The cache's colour by what is left of its hour: calm while there's time,
+ * amber in its last 15 minutes, red in its last 5, amber once it's cold (the
+ * next request pays full price), grey before the first reading.
+ */
+export function cacheTone(c: Cache): 'cache' | 'warning' | 'error' | 'inactive' {
+  if (c.isWarm === null) return 'inactive'
+  if (!c.isWarm) return 'warning'
+  if (c.minutesLeft <= 5) return 'error'
+  if (c.minutesLeft <= 15) return 'warning'
+  return 'cache'
+}
+
+/** The colour of the Master prompt button, and of it under the pointer. */
+export const MASTER_COLOR = { rest: '#7c3aed', hover: '#6d28d9', busy: '#a78bfa', text: '#ffffff' } as const
+
+/** A small four-pointed spark for the Master prompt button, in white. */
+export const SPARK_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">` +
+  `<path fill="#ffffff" d="M8 1.2c.4 2.9 1.9 4.4 4.8 4.8-2.9.4-4.4 1.9-4.8 4.8-.4-2.9-1.9-4.4-4.8-4.8 2.9-.4 4.4-1.9 4.8-4.8z"/>` +
+  `<path fill="#ffffff" fill-opacity=".75" d="M12.6 9.6c.2 1.3.9 2 2.2 2.2-1.3.2-2 .9-2.2 2.2-.2-1.3-.9-2-2.2-2.2 1.3-.2 2-.9 2.2-2.2z"/>` +
+  `</svg>`
 
 /** Two-stop gradients per tone, legible on light and dark grounds. */
 const GRADIENT = {
@@ -90,13 +113,18 @@ export function ringSvg(percent: number | null, kind: keyof typeof GRADIENT = to
   const p = Math.max(0, Math.min(100, percent ?? 0))
   const [from, to] = GRADIENT[kind]
   const dash = ((p / 100) * c).toFixed(2)
+  // Each tone its own gradient id, so rings drawn side by side in one page
+  // never borrow each other's colours.
+  const id = `pb-${kind}`
+  // Nearly spent: the track itself turns faintly red, so the whole ring warns.
+  const track = kind === 'error' ? `stroke="#e11d48" stroke-opacity="0.25"` : `stroke="#8a8f98" stroke-opacity="0.22"`
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">` +
-    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">` +
     `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>` +
-    `<circle cx="18" cy="18" r="${r}" fill="none" stroke="#8a8f98" stroke-opacity="0.22" stroke-width="4.5"/>` +
+    `<circle cx="18" cy="18" r="${r}" fill="none" ${track} stroke-width="4.5"/>` +
     (p > 0
-      ? `<circle cx="18" cy="18" r="${r}" fill="none" stroke="url(#g)" stroke-width="4.5" stroke-linecap="round" ` +
+      ? `<circle cx="18" cy="18" r="${r}" fill="none" stroke="url(#${id})" stroke-width="4.5" stroke-linecap="round" ` +
         `stroke-dasharray="${dash} ${c.toFixed(2)}" transform="rotate(-90 18 18)"/>`
       : '') +
     `</svg>`
@@ -348,7 +376,8 @@ export const register: Register = on => {
 
     const cacheText =
       c.isWarm === null ? '–' : c.isWarm ? `warm · ${c.minutesLeft} min` : 'koud'
-    const cacheTone = c.isWarm === null ? 'inactive' : c.isWarm ? 'success' : 'warning'
+    const cacheKind = cacheTone(c)
+    const cacheColor = cacheKind === 'cache' ? 'success' : cacheKind
 
     // Outside the terminal the app's own prompt box can't be read by a mod: the
     // button works from this field, and the rewrite goes into the prompt box.
@@ -424,8 +453,8 @@ export const register: Register = on => {
             {item('7 dagen', '7d', g.sevenDay)}
             {sep}
             <Text dimColor>{layout === 'narrow' ? '' : 'cache '}</Text>
-            <Text color={cacheTone}>{cacheMark}</Text>{' '}
-            <Text weight="bold" color={cacheTone}>
+            <Text color={cacheColor}>{cacheMark}</Text>{' '}
+            <Text weight="bold" color={cacheColor}>
               {layout === 'narrow' ? cacheValue : c.isWarm ? `warm ${cacheValue}` : cacheValue}
             </Text>
           </Text>
@@ -442,45 +471,93 @@ export const register: Register = on => {
     }
 
     // The app: a ring per figure with its name above its value.
+    // The value takes the ring's colour once it warns (amber, red); calm
+    // figures stay in the text colour so the warnings stand out.
     const gauge = (
       name: string,
       value: string,
       svg: string,
       alt: string,
+      kind: 'success' | 'warning' | 'error' | 'inactive' | 'cache',
       note = '',
-    ) => (
-      <Box key={name} flexDirection="row" alignItems="center" gap="sm">
-        <Svg source={svg} alt={alt} width={32} height={32} />
-        <Box flexDirection="column">
-          <Text size="caption" dimColor>
-            {name}
-          </Text>
-          <Text weight="semibold" tabular>
-            {value}
-            {note ? <Text size="caption" dimColor>{`  ↻ ${note}`}</Text> : null}
-          </Text>
+    ) => {
+      const warn = kind === 'warning' || kind === 'error'
+      return (
+        <Box key={name} flexDirection="row" alignItems="center" gap="sm">
+          <Svg source={svg} alt={alt} width={34} height={34} />
+          <Box flexDirection="column">
+            <Text size="caption" dimColor>
+              {name}
+              {kind === 'error' ? <Text size="caption" weight="semibold" color="error">{name === 'Cache' ? '  · bijna koud' : '  · bijna op'}</Text> : null}
+            </Text>
+            <Text weight="semibold" tabular color={warn ? kind : undefined}>
+              {value}
+              {note ? <Text size="caption" dimColor weight="regular">{`  ↻ ${note}`}</Text> : null}
+            </Text>
+          </Box>
         </Box>
-      </Box>
-    )
+      )
+    }
     const fiveReset = resetsIn(g.fiveHourResets, now)
     const sevenReset = resetsIn(g.sevenDayResets, now)
     const cachePct = c.isWarm ? Math.min(100, (c.minutesLeft / 60) * 100) : 0
+
+    // The app's Master prompt: a violet pill with a spark, the one coloured
+    // control in the bar, so the main action is plain to see. It is a card
+    // Button (plain, its own Box showing), pressed like any other.
+    const masterBg = m.isBusy ? MASTER_COLOR.busy : MASTER_COLOR.rest
+    const appButtons = (
+      <Box flexDirection="row" alignItems="center" gap="sm">
+        {m.previous !== null && !m.isBusy && (
+          <Button key="undo" label="Undo" hotkey="u" variant="secondary" onPress={() => undo($)} />
+        )}
+        <Button
+          key="master"
+          label={m.isBusy ? 'Bezig…' : 'Master prompt'}
+          hotkey="m"
+          plain
+          onPress={async () => {
+            const draftNow = await read($, field)
+            $.clock.after(0, () => void masterFromField($, draftNow))
+          }}
+        >
+          <Box
+            key="master-card"
+            flexDirection="row"
+            alignItems="center"
+            gap="xs"
+            paddingX="md"
+            paddingY="xs"
+            borderStyle="round"
+            borderColor={masterBg}
+            backgroundColor={masterBg}
+            hover={m.isBusy ? undefined : { backgroundColor: MASTER_COLOR.hover, borderColor: MASTER_COLOR.hover }}
+          >
+            <Svg source={SPARK_SVG} alt="" width={14} height={14} />
+            <Text weight="semibold" color={MASTER_COLOR.text}>
+              {m.isBusy ? 'Bezig…' : 'Master prompt'}
+            </Text>
+          </Box>
+        </Button>
+      </Box>
+    )
 
     return (
       <Box flexDirection="column" gap="sm">
         <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="md" flexWrap="wrap">
           <Box flexDirection="row" alignItems="center" gap="lg" flexWrap="wrap">
-            {gauge('Context', label(g.context), ringSvg(g.context), `Context: ${label(g.context)} vol`)}
-            {gauge('5 uur', label(g.fiveHour), ringSvg(g.fiveHour), `5-uurslimiet: ${label(g.fiveHour)} gebruikt`, fiveReset)}
-            {gauge('7 dagen', label(g.sevenDay), ringSvg(g.sevenDay), `7-daagse limiet: ${label(g.sevenDay)} gebruikt`, sevenReset)}
+            {gauge('Context', label(g.context), ringSvg(g.context), `Context: ${label(g.context)} vol`, tone(g.context))}
+            {gauge('5 uur', label(g.fiveHour), ringSvg(g.fiveHour), `5-uurslimiet: ${label(g.fiveHour)} gebruikt`, tone(g.fiveHour), fiveReset)}
+            {gauge('7 dagen', label(g.sevenDay), ringSvg(g.sevenDay), `7-daagse limiet: ${label(g.sevenDay)} gebruikt`, tone(g.sevenDay), sevenReset)}
             {gauge(
               'Cache',
               cacheText,
-              ringSvg(cachePct, c.isWarm ? 'cache' : 'inactive'),
+              ringSvg(cachePct, cacheKind === 'warning' && !c.isWarm ? 'inactive' : cacheKind),
               `Prompt cache: ${cacheText}`,
+              cacheKind,
             )}
           </Box>
-          {buttons}
+          {appButtons}
         </Box>
         {draftField}
       </Box>

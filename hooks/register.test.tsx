@@ -2,6 +2,9 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   IN_BOX,
+  MASTER_COLOR,
+  cacheTone,
+  tone,
   NO_DRAFT_HINT,
   NO_FIELD_DRAFT,
   extractPrompt,
@@ -395,4 +398,39 @@ test('the terminal bar fits a narrow window and a full one', async ($, on) => {
     'context █████ 100%  │  5 uur ░░░░░   0%  │  7 dagen ░░░░░    –  │  cache ● warm 38m',
   )
   expect(await text(140)).toMatch(/^context ████████ 100%/)
+})
+
+test('rings warn as they fill, and the cache as it runs out', async () => {
+  expect([tone(null), tone(0), tone(59), tone(60), tone(84), tone(85), tone(100)]).toEqual([
+    'inactive', 'success', 'success', 'warning', 'warning', 'error', 'error',
+  ])
+  expect(cacheTone({ isWarm: null, minutesLeft: 0 })).toBe('inactive')
+  expect(cacheTone({ isWarm: true, minutesLeft: 60 })).toBe('cache')
+  expect(cacheTone({ isWarm: true, minutesLeft: 16 })).toBe('cache')
+  expect(cacheTone({ isWarm: true, minutesLeft: 15 })).toBe('warning')
+  expect(cacheTone({ isWarm: true, minutesLeft: 5 })).toBe('error')
+  expect(cacheTone({ isWarm: true, minutesLeft: 1 })).toBe('error')
+  expect(cacheTone({ isWarm: false, minutesLeft: 0 })).toBe('warning')
+  // A nearly spent ring is red, track included; each tone keeps its own gradient id.
+  const red = ringSvg(91)
+  expect(red).toContain('#e11d48')
+  expect(red).toContain('stroke="#e11d48" stroke-opacity="0.25"')
+  expect(red).toContain('id="pb-error"')
+  expect(ringSvg(42)).toContain('id="pb-success"')
+  expect(ringSvg(42)).not.toContain('stroke="#e11d48"')
+})
+
+test('in the app, a nearly spent limit says so and Master prompt is coloured', async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure(MEASURE)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /bijna op/ }))?.text).toMatch(/7 dagen\s+· bijna op/)
+  // Only the 91% limit warns red; 42% and 64% don't.
+  expect((await ui.find({ type: 'Text', text: /^Context/ }))?.text).toBe('Context')
+  const card = await ui.find({ type: 'Box', key: 'master-card' })
+  expect(card).toBeDefined()
+  expect(JSON.stringify(card)).toContain(MASTER_COLOR.rest)
+  expect((await ui.find({ type: 'Text', text: /^Master prompt$/ }))?.text).toBe('Master prompt')
+  await ui.unmount()
 })
