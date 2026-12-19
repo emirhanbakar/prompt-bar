@@ -46,6 +46,8 @@ declare module 'claude-code' {
       field: Shaped<string>
       /** What the mod last put in that field; the field is drawn from it. */
       fieldSet: Shaped<FieldSet>
+      /** True while the person has closed the bar with its ✕. */
+      hidden: Shaped<boolean>
     }
   }
 }

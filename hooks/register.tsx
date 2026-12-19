@@ -34,6 +34,16 @@ const fieldSet = atom(
   { shape: 'field-set-1' },
 )
 
+// The ✕ closes the bar down to one small button that brings it back.
+const hidden = atom({ plugin: 'prompt-bar', key: 'hidden' } as const, false, { shape: 'hidden-1' })
+
+/** Brings the bar back, its field holding what was typed before it closed. */
+async function showBar($: Api): Promise<void> {
+  const typed = await read($, field)
+  if (typed !== (await read($, fieldSet)).text) await setField($, typed)
+  await update($, hidden, () => false)
+}
+
 /**
  * The field's key: `draft` until the mod first puts text in it, then a new
  * one per put, so the app draws a fresh field holding exactly that text, even
@@ -392,6 +402,29 @@ export const register: Register = on => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button, Input } = els
     const isTerminal = e.surface === 'terminal'
+
+    // Closed: one quiet button just above the prompt box brings the bar back.
+    if (await read($, hidden)) {
+      return (
+        <Box flexDirection="row" alignItems="center">
+          <Button key="show" label="Prompt bar tonen" hotkey="b" plain dimColor onPress={() => showBar($)}>
+            ▴ Prompt bar
+          </Button>
+        </Box>
+      )
+    }
+    const hideButton = (
+      <Button
+        key="hide"
+        label="Prompt bar verbergen"
+        hotkey="x"
+        plain
+        dimColor
+        onPress={() => update($, hidden, () => true)}
+      >
+        ✕
+      </Button>
+    )
     const shown = isTerminal ? null : await read($, fieldSet)
     const Svg = 'Svg' in els ? els.Svg : undefined
     const g = await read($, gauges)
@@ -447,6 +480,7 @@ export const register: Register = on => {
             $.clock.after(0, () => void (isTerminal ? masterPrompt($) : masterFromField($, draftNow)))
           }}
         />
+        {hideButton}
       </Box>
     )
 
@@ -575,6 +609,7 @@ export const register: Register = on => {
             </Text>
           </Box>
         </Button>
+        {hideButton}
       </Box>
     )
 

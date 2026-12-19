@@ -532,3 +532,29 @@ test('a new, empty chat draws the whole bar at once, its field first to focus', 
   expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
   await ui.unmount()
 })
+
+test('the ✕ closes the bar to one button that brings it back, typing kept', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure(MEASURE)
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    if (surface === 'desktop') await ui.input({ key: 'draft', text: 'half getypt', kind: 'change' })
+    await ui.press({ key: 'hide' })
+    await clock.advance(1)
+    // Closed: no figures, no field, no Master prompt; only the way back.
+    expect(await ui.find({ type: 'Button', key: 'show' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'master' })).toBeUndefined()
+    expect(await ui.find({ type: 'Input' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /42%/ })).toBeUndefined()
+
+    await ui.press({ key: 'show' })
+    await clock.advance(1)
+    expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'show' })).toBeUndefined()
+    if (surface === 'desktop') {
+      expect((await ui.find({ type: 'Input' }))?.props?.value).toBe('half getypt')
+    }
+    await ui.unmount()
+  }
+})

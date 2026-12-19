@@ -16,6 +16,8 @@ The bar reads Claude Code's own numbers (`$.session.usage()` and the `session.me
 - If you keep typing while a rewrite runs, the mod leaves your newer draft alone.
 - Collapse the bar with `ctrl+x ctrl+a` or its `[-]`.
 
+- **Close and reopen:** the ✕ at the right of the bar closes it to a small **▴ Prompt bar** button just above the prompt box; click it to bring the bar back (terminal: `x` and `b` while the bar has focus). What you typed in the bar's field stays.
+
 ## Install
 
 At the prompt of a Claude Code terminal session:
