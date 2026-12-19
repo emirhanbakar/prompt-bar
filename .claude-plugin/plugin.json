@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "A bar above the prompt: context and usage-limit rings, prompt-cache warmth, and a Master prompt button that rewrites your draft",
   "types": "./types/index.d.ts",
   "license": "MIT"
