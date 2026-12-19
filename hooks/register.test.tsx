@@ -8,6 +8,7 @@ import {
   NO_DRAFT_HINT,
   NO_FIELD_DRAFT,
   extractPrompt,
+  fieldKey,
   fixed,
   label,
   meterFill,
@@ -340,7 +341,9 @@ test('Enter in the bar field does the same, and a refused box leaves the rewrite
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.input({ key: 'draft', text: 'maak een todo app' })
   await clock.advance(1)
-  const input = await ui.find({ type: 'Input', key: 'draft' })
+  // The mod put the rewrite in the field: a fresh field holding exactly it.
+  const input = await ui.find({ type: 'Input' })
+  expect(input?.key).toBe('draft-1')
   expect(input?.props?.value).toBe('Build a todo app with tests and a clean UI.')
   await ui.unmount()
 })
@@ -452,6 +455,80 @@ test("the field's submit control works even when the app sends it without text",
   expect(asked.length).toBe(1)
   expect(asked[0]).toContain('maak een todo app')
   // Rewritten into the prompt box, the field is cleared.
-  expect((await ui.find({ type: 'Input', key: 'draft' }))?.props?.value).toBe('')
+  expect((await ui.find({ type: 'Input' }))?.props?.value).toBe('')
+  await ui.unmount()
+})
+
+test('typing in the field is never overwritten by a redraw', async ($, on) => {
+  // The bug: the field was drawn from the stored typing, so every keystroke
+  // redrew it with that keystroke's text, arriving after newer keystrokes and
+  // overwriting them (lost letters, a caret thrown to the end). Now typing
+  // redraws nothing, and any redraw hands the field the same text as before.
+  const clock = mock.clock(on, { now: NOW })
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  let asked = ''
+  on('model.complete', (_, e) => {
+    asked = JSON.stringify(e)
+    return { value: { isAnswered: true, text: REWRITTEN, usage: {} as never } }
+  })
+  on('prompt.fill', (_, e) => ({ isFilled: true, text: e.text, cursor: 0 }))
+  on('ui.toast', () => ({ value: undefined }) as never)
+  let draws = 0
+  on('ui.render', { component: 'AbovePrompt' }, async (_, e, next) => {
+    draws++
+    return next(e)
+  })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const drawn = async () => {
+    const input = await ui.find({ type: 'Input' })
+    return { key: input?.key, value: input?.props?.value }
+  }
+  const before = await drawn()
+  expect(before).toEqual({ key: 'draft', value: '' })
+  const drawsBefore = draws
+
+  // Fast typing, a paste, an edit mid-text, multiline, accents and emoji,
+  // each a whole-text change as the field reports it.
+  const typed = [
+    'm', 'ma', 'maa', 'maak',
+    'maak een todo app',
+    'maak een tdo app', 'maak een todo-app',
+    'maak een todo-app\nmet tests',
+    'maak een todo-app\nmet tests, café ✨ 👩‍💻',
+  ]
+  for (const [i, text] of typed.entries()) {
+    await ui.input({ key: 'draft', text, kind: 'change' })
+    // A reply streaming in redraws the band between keystrokes.
+    if (i % 3 === 0) await $.session.measure({ ...MEASURE, changed: ['context'] })
+    expect(await drawn()).toEqual(before)
+  }
+  await clock.advance(15_000)
+  expect(await drawn()).toEqual(before)
+  // Keystrokes themselves never drew the band; only the readings did.
+  expect(draws - drawsBefore).toBeLessThanOrEqual(Math.ceil(typed.length / 3) + 1)
+  // The button reads exactly what was typed, nothing lost.
+  await ui.press({ key: 'master' })
+  await clock.advance(1)
+  expect(asked).toContain(JSON.stringify(typed[typed.length - 1]).slice(1, -1))
+  await ui.unmount()
+})
+
+test('each text the mod puts in the field draws a fresh field, two clears too', () => {
+  expect(fieldKey({ text: '', rev: 0 })).toBe('draft')
+  expect(fieldKey({ text: '', rev: 1 })).toBe('draft-1')
+  expect(fieldKey({ text: '', rev: 2 })).toBe('draft-2')
+})
+
+test('a new, empty chat draws the whole bar at once, its field first to focus', async ($, on) => {
+  // No message, no usage reading yet: the bar draws and works all the same.
+  on('clock.now', () => ({ value: NOW }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const input = await ui.find({ type: 'Input' })
+  expect(input?.key).toBe('draft')
+  expect(input?.props?.autoFocus).toBe(true)
+  expect(input?.props?.value).toBe('')
+  expect((await ui.find({ type: 'Text', text: /^Context$/ }))?.text).toBe('Context')
+  expect(await ui.find({ type: 'Text', text: /^–$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'master' })).toBeDefined()
   await ui.unmount()
 })

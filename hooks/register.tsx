@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register, SessionUsage } from 'claude-code'
 
-import type { Cache, Gauges, Master } from '../types'
+import type { Cache, FieldSet, Gauges, Master } from '../types'
 
 type Api = Parameters<Hook<'session.start'>>[0]
 
@@ -22,7 +22,32 @@ const master = atom(
   { shape: 'master-1' },
 )
 // Outside the terminal the app's prompt box can't be read, so the bar has its own field.
+// What the person has typed there, written on every change and read only by
+// the handlers: the drawing never reads it, so typing redraws nothing.
 const field = atom({ plugin: 'prompt-bar', key: 'field' } as const, '', { shape: 'field-1' })
+// What the mod itself last put in the field. The field is drawn from this, so
+// a redraw (a press, a usage reading while a reply streams, the 15 s refresh)
+// hands it the same text as before and never an echo of older typing.
+const fieldSet = atom(
+  { plugin: 'prompt-bar', key: 'fieldSet' } as const,
+  { text: '', rev: 0 } as FieldSet,
+  { shape: 'field-set-1' },
+)
+
+/**
+ * The field's key: `draft` until the mod first puts text in it, then a new
+ * one per put, so the app draws a fresh field holding exactly that text, even
+ * when it equals what the mod put last (two clears in a row).
+ */
+export function fieldKey(set: FieldSet): string {
+  return set.rev === 0 ? 'draft' : `draft-${set.rev}`
+}
+
+/** Puts `text` in the bar's field, for the person to see and the button to read. */
+async function setField($: Api, text: string): Promise<void> {
+  await update($, field, () => text)
+  await update($, fieldSet, s => ({ text, rev: s.rev + 1 }))
+}
 
 /** The model a press of Master prompt uses when it cannot ride the conversation. */
 const REWRITE_MODEL = 'opus'
@@ -305,11 +330,11 @@ async function masterFromField($: Api, draft: string): Promise<void> {
     }
     const d = await deliver($, r.text, draft)
     if (d.isFilled) {
-      await update($, field, () => '')
+      await setField($, '')
       $.ui.toast(IN_BOX)
     } else {
       // The box refused it: leave the rewrite in the field to read and copy.
-      await update($, field, () => r.text)
+      await setField($, r.text)
       $.ui.toast(
         `Master prompt: the stronger version is in the bar's field${d.how.length ? ` (${d.how.join('; ')})` : ''}`,
         { timeoutMs: 8000 },
@@ -367,7 +392,7 @@ export const register: Register = on => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button, Input } = els
     const isTerminal = e.surface === 'terminal'
-    const draft = isTerminal ? '' : await read($, field)
+    const shown = isTerminal ? null : await read($, fieldSet)
     const Svg = 'Svg' in els ? els.Svg : undefined
     const g = await read($, gauges)
     const c = await read($, cache)
@@ -383,14 +408,18 @@ export const register: Register = on => {
     // button works from this field, and the rewrite goes into the prompt box.
     const draftField = (
       <Input
-        key="draft"
+        key={shown ? fieldKey(shown) : 'draft'}
+        // Clicking into the band or ctrl+x tab lands in the field first.
+        autoFocus
         // Two rows: the app then gives the field the full width (one row it
         // draws narrow, whatever Box holds it).
         rows={2}
         // The field's font and alignment are the app's, not a mod's.
         placeholder="Typ hier je concept"
         submitLabel="Enter ↵"
-        value={draft}
+        // Drawn from what the mod put there, never from the typing: an echo of
+        // a keystroke would arrive after newer ones and overwrite them.
+        value={shown?.text ?? ''}
         onInput={value => void update($, field, () => value)}
         onSubmit={async value => {
           // Some apps send the field's submit control without its text: then

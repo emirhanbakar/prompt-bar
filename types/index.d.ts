@@ -26,6 +26,16 @@ export type Master = {
   previous: string | null
 }
 
+/**
+ * What the mod itself last put in the bar's field (cleared it, or left a
+ * rewrite there) and how many times it has: the field is drawn from this
+ * alone, never from the person's typing.
+ */
+export type FieldSet = {
+  text: string
+  rev: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'prompt-bar': {
@@ -34,6 +44,8 @@ declare module 'claude-code' {
       master: Shaped<Master>
       /** The bar's own draft field, outside the terminal. */
       field: Shaped<string>
+      /** What the mod last put in that field; the field is drawn from it. */
+      fieldSet: Shaped<FieldSet>
     }
   }
 }
